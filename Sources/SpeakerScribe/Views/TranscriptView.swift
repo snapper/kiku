@@ -1,0 +1,331 @@
+import AppKit
+import SwiftUI
+
+enum SpeakerPalette {
+    static let colors: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .red, .indigo, .brown, .mint, .cyan, .yellow]
+    static func color(_ index: Int) -> Color { colors[((index % colors.count) + colors.count) % colors.count] }
+}
+
+struct TranscriptView: View {
+    @EnvironmentObject private var store: TranscriptStore
+    @StateObject private var player = AudioPlayer()
+    let transcriptID: UUID
+
+    @State private var showChat = true
+    @State private var searchText = ""
+
+    var body: some View {
+        if let transcript = store.transcript(transcriptID) {
+            HSplitView {
+                VStack(spacing: 0) {
+                    TranscriptHeader(transcript: transcript, player: player)
+                    Divider()
+                    UtteranceList(transcript: transcript, player: player, searchText: searchText)
+                }
+                .frame(minWidth: 420)
+
+                if showChat {
+                    ChatView(scope: .transcript(transcriptID))
+                        .frame(minWidth: 320, idealWidth: 380)
+                }
+            }
+            .navigationTitle(transcript.title)
+            .searchable(text: $searchText, placement: .toolbar, prompt: "Search transcript")
+            .toolbar {
+                ToolbarItemGroup {
+                    Menu {
+                        ForEach(ExportFormat.allCases) { format in
+                            Button(format.label) { export(transcript, as: format) }
+                        }
+                    } label: {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                    .help("Export transcript")
+
+                    Toggle(isOn: $showChat) {
+                        Label("Chat", systemImage: "bubble.right")
+                    }
+                    .help("Chat with this recording")
+                }
+            }
+            .onAppear { player.load(transcript.sourceURL) }
+            .onDisappear { player.stop() }
+        }
+    }
+
+    private func export(_ t: Transcript, as format: ExportFormat) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(t.title).\(format.fileExtension)"
+        panel.allowedContentTypes = [format.contentType]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Exporter.render(t, as: format).write(to: url, options: .atomic)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}
+
+// MARK: - Header: speakers, talk time, player
+
+struct TranscriptHeader: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    @ObservedObject var player: AudioPlayer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(transcript.title).font(.title2.weight(.semibold)).lineLimit(1)
+                Spacer()
+                Text("\(TimeFormat.duration(transcript.duration)) · \(transcript.modelName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // Talk-time bar
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(transcript.speakerStats) { stat in
+                        Rectangle()
+                            .fill(SpeakerPalette.color(stat.speaker.colorIndex))
+                            .frame(width: max(2, (geo.size.width - CGFloat(transcript.speakers.count * 2)) * stat.share))
+                    }
+                }
+            }
+            .frame(height: 6)
+            .clipShape(Capsule())
+
+            // Speaker chips (click to rename / merge)
+            FlowLayout(spacing: 8) {
+                ForEach(transcript.speakerStats) { stat in
+                    SpeakerChip(transcript: transcript, stat: stat)
+                }
+                Button {
+                    store.update(transcript.id) { _ = $0.addSpeaker() }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.borderless)
+                .help("Add a speaker (then right-click lines to assign them)")
+            }
+
+            PlayerBar(player: player, duration: transcript.duration)
+        }
+        .padding(16)
+    }
+}
+
+struct SpeakerChip: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    let stat: Transcript.SpeakerStat
+    @State private var editing = false
+    @State private var draft = ""
+
+    var body: some View {
+        Button {
+            draft = stat.speaker.name
+            editing = true
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(SpeakerPalette.color(stat.speaker.colorIndex)).frame(width: 9, height: 9)
+                Text(stat.speaker.name).fontWeight(.medium)
+                Text("\(Int((stat.share * 100).rounded()))%").foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.quaternary.opacity(0.6), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Click to rename · \(TimeFormat.duration(stat.talkTime)) talk time, \(stat.wordCount) words")
+        .popover(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Rename speaker").font(.headline)
+                TextField("Name", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 220)
+                    .onSubmit(commit)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { editing = false }
+                    Button("Save", action: commit).keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding()
+        }
+        .contextMenu {
+            Button("Rename…") {
+                draft = stat.speaker.name
+                editing = true
+            }
+            Menu("Merge Into") {
+                ForEach(transcript.speakers.filter { $0.id != stat.speaker.id }) { other in
+                    Button(other.name) {
+                        store.update(transcript.id) { $0.mergeSpeaker(stat.speaker.id, into: other.id) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func commit() {
+        store.update(transcript.id) { $0.renameSpeaker(stat.speaker.id, to: draft) }
+        editing = false
+    }
+}
+
+struct PlayerBar: View {
+    @ObservedObject var player: AudioPlayer
+    let duration: Double
+
+    var body: some View {
+        if player.isAvailable {
+            HStack(spacing: 12) {
+                Button { player.skip(-10) } label: { Image(systemName: "gobackward.10") }
+                Button { player.togglePlay() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 16)
+                }
+                Button { player.skip(10) } label: { Image(systemName: "goforward.10") }
+
+                Slider(
+                    value: Binding(get: { min(player.currentTime, duration) }, set: { player.play(from: $0) }),
+                    in: 0...max(duration, 1)
+                )
+                Text("\(TimeFormat.clock(player.currentTime)) / \(TimeFormat.clock(duration))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+        } else {
+            Label("Original audio file not found — playback unavailable.", systemImage: "speaker.slash")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Utterances
+
+struct UtteranceList: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    @ObservedObject var player: AudioPlayer
+    let searchText: String
+
+    private var visible: [Utterance] {
+        let q = searchText.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return transcript.utterances }
+        return transcript.utterances.filter {
+            $0.text.localizedCaseInsensitiveContains(q)
+                || transcript.speakerName($0.speakerKey).localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(visible) { u in
+                    UtteranceRow(
+                        utterance: u,
+                        speaker: transcript.speaker(u.speakerKey),
+                        isActive: player.isPlaying && player.currentTime >= u.start && player.currentTime < u.end,
+                        onPlay: { player.play(from: u.start) }
+                    )
+                    .contextMenu {
+                        Button("Play From Here") { player.play(from: u.start) }
+                        Button("Copy Text") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(u.text, forType: .string)
+                        }
+                        Menu("Change Speaker") {
+                            ForEach(transcript.speakers) { s in
+                                Button(s.name) {
+                                    store.update(transcript.id) { $0.reassign(utterance: u.id, to: s.id) }
+                                }
+                                .disabled(s.id == u.speakerKey)
+                            }
+                        }
+                    }
+                }
+                if visible.isEmpty {
+                    Text(searchText.isEmpty ? "No speech was detected in this file." : "No matches.")
+                        .foregroundStyle(.secondary)
+                        .padding()
+                }
+            }
+            .padding(12)
+        }
+    }
+}
+
+struct UtteranceRow: View {
+    let utterance: Utterance
+    let speaker: Speaker?
+    let isActive: Bool
+    let onPlay: () -> Void
+
+    var body: some View {
+        let color = SpeakerPalette.color(speaker?.colorIndex ?? 0)
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(speaker?.name ?? utterance.speakerKey)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(color)
+                    Button(action: onPlay) {
+                        Text(TimeFormat.clock(utterance.start)).font(.caption.monospacedDigit())
+                    }
+                    .buttonStyle(.link)
+                    .help("Play from here")
+                }
+                Text(utterance.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isActive ? color.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Simple wrapping layout for speaker chips.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}

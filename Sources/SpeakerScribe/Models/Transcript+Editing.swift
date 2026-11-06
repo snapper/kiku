@@ -1,0 +1,56 @@
+import Foundation
+
+extension Transcript {
+    mutating func renameSpeaker(_ key: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let i = speakers.firstIndex(where: { $0.id == key }) else { return }
+        speakers[i].name = trimmed
+        invalidateChatCaches()
+    }
+
+    /// Diarization sometimes splits one person into two clusters; fold `source` into `target`.
+    mutating func mergeSpeaker(_ source: String, into target: String) {
+        guard source != target, speaker(target) != nil else { return }
+        for i in utterances.indices where utterances[i].speakerKey == source {
+            utterances[i].speakerKey = target
+        }
+        speakers.removeAll { $0.id == source }
+        coalesceAdjacentUtterances()
+        invalidateChatCaches()
+    }
+
+    mutating func reassign(utterance id: UUID, to key: String) {
+        guard speaker(key) != nil, let i = utterances.firstIndex(where: { $0.id == id }) else { return }
+        utterances[i].speakerKey = key
+        coalesceAdjacentUtterances()
+        invalidateChatCaches()
+    }
+
+    /// Adds a new, empty speaker (e.g. to split someone out by reassigning lines to them).
+    @discardableResult
+    mutating func addSpeaker() -> String {
+        var n = speakers.count + 1
+        while speakers.contains(where: { $0.id == "spk\(n)" }) { n += 1 }
+        let key = "spk\(n)"
+        let usedColors = Set(speakers.map(\.colorIndex))
+        let color = (0..<64).first { !usedColors.contains($0) } ?? n
+        speakers.append(Speaker(id: key, name: "Speaker \(n)", colorIndex: color))
+        return key
+    }
+
+    /// Merge neighbouring utterances by the same speaker separated by a short pause.
+    mutating func coalesceAdjacentUtterances(maxGap: Double = 1.5) {
+        var merged: [Utterance] = []
+        for u in utterances {
+            if var last = merged.last, last.speakerKey == u.speakerKey, u.start - last.end <= maxGap {
+                last.end = max(last.end, u.end)
+                last.text += " " + u.text
+                last.words += u.words
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(u)
+            }
+        }
+        utterances = merged
+    }
+}
