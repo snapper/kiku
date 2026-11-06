@@ -1,12 +1,12 @@
 import Foundation
 import UniformTypeIdentifiers
 
-enum ExportFormat: String, CaseIterable, Identifiable {
+public enum ExportFormat: String, CaseIterable, Identifiable {
     case text, markdown, srt, vtt, json
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .text: return "Plain Text (.txt)"
         case .markdown: return "Markdown (.md)"
@@ -16,7 +16,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
         }
     }
 
-    var fileExtension: String {
+    public var fileExtension: String {
         switch self {
         case .text: return "txt"
         case .markdown: return "md"
@@ -26,29 +26,19 @@ enum ExportFormat: String, CaseIterable, Identifiable {
         }
     }
 
-    var contentType: UTType {
+    public var contentType: UTType {
         UTType(filenameExtension: fileExtension) ?? .plainText
     }
 }
 
-enum Exporter {
-    static func render(_ t: Transcript, as format: ExportFormat) throws -> Data {
+public enum Exporter {
+    public static func render(_ t: Transcript, as format: ExportFormat) throws -> Data {
         switch format {
         case .text:
             return Data(t.plainText().utf8)
 
         case .markdown:
-            var md = "# \(t.title)\n\n"
-            md += "*\(TimeFormat.duration(t.duration)) · \(t.speakers.count) speaker\(t.speakers.count == 1 ? "" : "s") · transcribed with \(t.modelName)*\n\n"
-            md += "| Speaker | Talk time | Share |\n|---|---|---|\n"
-            for s in t.speakerStats {
-                md += "| \(s.speaker.name) | \(TimeFormat.duration(s.talkTime)) | \(Int((s.share * 100).rounded()))% |\n"
-            }
-            md += "\n---\n\n"
-            for u in t.utterances {
-                md += "**\(t.speakerName(u.speakerKey))** `\(TimeFormat.clock(u.start))`  \n\(u.text)\n\n"
-            }
-            return Data(md.utf8)
+            return Data(markdown(t).utf8)
 
         case .srt:
             var out = ""
@@ -77,6 +67,33 @@ enum Exporter {
             encoder.dateEncodingStrategy = .iso8601
             return try encoder.encode(copy)
         }
+    }
+
+    /// Markdown with YAML front matter (works nicely with Obsidian, Spotlight, grep…).
+    public static func markdown(_ t: Transcript, folderName: String? = nil) -> String {
+        let iso = ISO8601DateFormatter()
+        func yaml(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+        var md = "---\n"
+        md += "title: \(yaml(t.title))\n"
+        md += "id: \(t.id.uuidString)\n"
+        md += "date: \(iso.string(from: t.createdAt))\n"
+        md += "duration_seconds: \(Int(t.duration.rounded()))\n"
+        if let folderName { md += "folder: \(yaml(folderName))\n" }
+        md += "speakers: [\(t.speakers.map { yaml($0.name) }.joined(separator: ", "))]\n"
+        md += "source: \(yaml(t.sourcePath))\n"
+        md += "model: \(yaml(t.modelName))\n"
+        md += "---\n\n"
+        md += "# \(t.title)\n\n"
+        md += "*\(TimeFormat.duration(t.duration)) · \(t.speakers.count) speaker\(t.speakers.count == 1 ? "" : "s") · transcribed with \(t.modelName)*\n\n"
+        md += "| Speaker | Talk time | Share |\n|---|---|---|\n"
+        for s in t.speakerStats {
+            md += "| \(s.speaker.name) | \(TimeFormat.duration(s.talkTime)) | \(Int((s.share * 100).rounded()))% |\n"
+        }
+        md += "\n---\n\n"
+        for u in t.utterances {
+            md += "**\(t.speakerName(u.speakerKey))** `\(TimeFormat.clock(u.start))`  \n\(u.text)\n\n"
+        }
+        return md
     }
 
     private struct Cue { var start: Double; var end: Double; var speaker: String; var text: String }

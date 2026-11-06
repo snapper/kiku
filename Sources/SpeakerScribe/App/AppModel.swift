@@ -1,8 +1,10 @@
 import Foundation
+import SpeakerScribeCore
 import SwiftUI
 
 enum SidebarSelection: Hashable {
     case library
+    case folder(UUID)
     case transcript(UUID)
     case job(UUID)
 }
@@ -17,6 +19,8 @@ struct Job: Identifiable, Equatable {
 
     let id = UUID()
     let url: URL
+    /// Folder the finished transcript is filed into (nil = Unfiled).
+    var folderID: UUID?
     var state: State = .queued
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -25,6 +29,8 @@ struct Job: Identifiable, Equatable {
 final class AppModel: ObservableObject {
     @Published var jobs: [Job] = []
     @Published var selection: SidebarSelection?
+    /// Folder whose rename prompt is showing (driven from several places in the UI).
+    @Published var folderBeingRenamed: UUID?
 
     @AppStorage("asrModel") var asrModel: ASRModelChoice = .multilingual
     @AppStorage("speakerCount") var speakerCount: Int = 0  // 0 = auto
@@ -35,22 +41,37 @@ final class AppModel: ObservableObject {
     private var worker: Task<Void, Never>?
 
     static let supportedExtensions: Set<String> = [
-        "wav", "mp3", "m4a", "aac", "aif", "aiff", "caf", "flac", "mp4", "mov", "m4v", "ogg", "opus",
+        "wav", "mp3", "m4a", "aac", "aif", "aiff", "caf", "flac", "mp4", "mov", "m4v",
     ]
 
     init(store: TranscriptStore) {
         self.store = store
     }
 
+    /// Queue files for transcription, filed into the folder implied by the current selection.
     func enqueue(_ urls: [URL]) {
+        enqueue(urls, filingInto: currentFolder)
+    }
+
+    /// Queue files for transcription, filed into `folder` (nil = Unfiled).
+    func enqueue(_ urls: [URL], filingInto folder: UUID?) {
         let accepted = urls.filter { Self.supportedExtensions.contains($0.pathExtension.lowercased()) }
         guard !accepted.isEmpty else { return }
-        let newJobs = accepted.map { Job(url: $0) }
+        let newJobs = accepted.map { Job(url: $0, folderID: folder) }
         jobs.append(contentsOf: newJobs)
         if selection == nil || selection == .library, let first = newJobs.first {
             selection = .job(first.id)
         }
         startWorkerIfNeeded()
+    }
+
+    /// The folder implied by the current sidebar selection.
+    var currentFolder: UUID? {
+        switch selection {
+        case .folder(let id): return id
+        case .transcript(let id): return store.transcript(id)?.folderID
+        default: return nil
+        }
     }
 
     func cancel(_ jobID: UUID) {
@@ -97,11 +118,14 @@ final class AppModel: ObservableObject {
 
                 // `transcribe` is nonisolated async, so the heavy work runs off the main actor,
                 // while staying in this task so Cancel propagates into the pipeline.
-                let transcript = try await engine.transcribe(url: url, model: model, diarization: options) {
+                var transcript = try await engine.transcribe(url: url, model: model, diarization: options) {
                     stage in
                     Task { @MainActor [weak self] in self?.setState(id, .running(stage)) }
                 }
 
+                if let folder = job.folderID, store.folder(folder) != nil {
+                    transcript.folderID = folder
+                }
                 store.upsert(transcript)
                 jobs.removeAll { $0.id == id }
                 if selection == .job(id) || selection == nil {

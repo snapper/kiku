@@ -1,20 +1,28 @@
 import Foundation
 import NaturalLanguage
 
-/// A contiguous slice of a transcript, sized to be a useful unit of context for the LLM.
-struct Passage: Sendable {
-    var transcriptID: UUID
-    var transcriptTitle: String
-    var start: Double
-    var end: Double
+/// A contiguous slice of a transcript, sized to be a useful unit of context for an LLM.
+public struct Passage: Sendable {
+    public var transcriptID: UUID
+    public var transcriptTitle: String
+    public var start: Double
+    public var end: Double
     /// Rendered "[1:23] Alice: …" lines.
-    var text: String
+    public var text: String
+
+    public init(transcriptID: UUID, transcriptTitle: String, start: Double, end: Double, text: String) {
+        self.transcriptID = transcriptID
+        self.transcriptTitle = transcriptTitle
+        self.start = start
+        self.end = end
+        self.text = text
+    }
 }
 
 /// Hybrid lexical + semantic retrieval, entirely on-device (NaturalLanguage sentence embeddings).
-enum Retriever {
+public enum Retriever {
 
-    static func passages(for transcript: Transcript, targetChars: Int = 1_200) -> [Passage] {
+    public static func passages(for transcript: Transcript, targetChars: Int = 1_200) -> [Passage] {
         var result: [Passage] = []
         var lines: [String] = []
         var size = 0
@@ -48,7 +56,11 @@ enum Retriever {
     }
 
     /// Returns passages ordered by relevance to `query`.
-    static func rank(_ passages: [Passage], query: String) -> [Passage] {
+    ///
+    /// Lexical scoring runs over everything; the (more expensive) embedding comparison only
+    /// runs on the best `semanticPool` lexical candidates plus a sample of the rest, which keeps
+    /// library-wide search fast with hundreds of recordings.
+    public static func rank(_ passages: [Passage], query: String, semanticPool: Int = 300) -> [Passage] {
         guard !passages.isEmpty else { return [] }
         let qTerms = Set(terms(query))
 
@@ -64,13 +76,28 @@ enum Retriever {
         }
         let maxLex = max(lexical.max() ?? 0, 0.0001)
 
+        // Candidate pool for semantic scoring.
+        var pool: Set<Int>
+        if passages.count <= semanticPool {
+            pool = Set(passages.indices)
+        } else {
+            let byLex = passages.indices.sorted { lexical[$0] > lexical[$1] }
+            pool = Set(byLex.prefix(semanticPool * 2 / 3))
+            // Evenly sample the remainder so purely semantic matches still have a chance.
+            let rest = byLex.dropFirst(semanticPool * 2 / 3)
+            let stride = max(1, rest.count / max(1, semanticPool / 3))
+            for (i, idx) in rest.enumerated() where i % stride == 0 { pool.insert(idx) }
+        }
+
         // Semantic: cosine distance between sentence embeddings (0 = identical, 2 = opposite).
         let language = NLLanguageRecognizer.dominantLanguage(for: query) ?? .english
         let embedding = NLEmbedding.sentenceEmbedding(for: language) ?? NLEmbedding.sentenceEmbedding(for: .english)
-        let semantic: [Double] = passages.map { p in
-            guard let embedding else { return 0 }
-            let d = embedding.distance(between: query, and: String(p.text.prefix(1_500)), distanceType: .cosine)
-            return d.isFinite ? max(0, 1 - d / 2) : 0
+        var semantic = [Double](repeating: 0, count: passages.count)
+        if let embedding {
+            for i in pool {
+                let d = embedding.distance(between: query, and: String(passages[i].text.prefix(1_500)), distanceType: .cosine)
+                semantic[i] = d.isFinite ? max(0, 1 - d / 2) : 0
+            }
         }
 
         let scored = passages.indices.map { i in (i, 0.55 * lexical[i] / maxLex + 0.45 * semantic[i]) }
@@ -78,7 +105,7 @@ enum Retriever {
     }
 
     /// Greedily take top-ranked passages until `budget` chars, then restore chronological order.
-    static func select(_ ranked: [Passage], budget: Int) -> [Passage] {
+    public static func select(_ ranked: [Passage], budget: Int) -> [Passage] {
         var picked: [Passage] = []
         var used = 0
         for p in ranked {
@@ -94,7 +121,7 @@ enum Retriever {
 
     // MARK: - Text utilities
 
-    static func terms(_ text: String) -> [String] {
+    public static func terms(_ text: String) -> [String] {
         let tokenizer = NLTokenizer(unit: .word)
         tokenizer.string = text
         var out: [String] = []
@@ -106,7 +133,7 @@ enum Retriever {
         return out
     }
 
-    static func split(_ text: String, maxChars: Int) -> [String] {
+    public static func split(_ text: String, maxChars: Int) -> [String] {
         guard text.count > maxChars else { return [text] }
         var pieces: [String] = []
         var current = ""

@@ -1,7 +1,13 @@
 # SpeakerScribe
 
 A native macOS app that transcribes audio and video files, works out **who said what**, and lets you
-**chat with your recordings**. Everything runs on your Mac. No audio, transcript or question ever leaves it.
+**chat with your recordings**, one at a time, a folder at a time, or across your whole library.
+Everything runs on your Mac. No audio, transcript or question ever leaves it.
+
+Your transcripts are also available outside the app:
+
+- **Markdown copies:** a live copy of every transcript, mirroring your folders.
+- **Local MCP server:** Claude Desktop, Claude Code or any other MCP client on your Mac can search and read your recordings.
 
 | Step | What runs | Where |
 |---|---|---|
@@ -21,7 +27,20 @@ A native macOS app that transcribes audio and video files, works out **who said 
   - Right-click any line and choose **Change Speaker**. Use **+** to add a new speaker.
 - Click any timestamp to play the original audio from that point. Search across the transcript.
 - Export to TXT, Markdown (with a speaker stats table), SRT, WebVTT (with speaker voice tags) or JSON (word-level timings).
-- Chat with one recording (in a side panel) or with **All Recordings** (in the sidebar). Answers cite timestamps. Chats and transcripts are saved in `~/Library/Application Support/SpeakerScribe`.
+- **Folders:**
+  - Create, rename and delete folders. Deleting a folder keeps its recordings, which move to Unfiled.
+  - Drag recordings between folders in the sidebar, or use **Move to** from the right-click menu or the toolbar.
+  - Files you add while a folder (or a recording in it) is selected go into that folder.
+- **Chat at three levels:**
+  - one recording, in a side panel;
+  - a folder, which chats across every recording in it;
+  - **All Recordings**.
+
+  Answers cite recording titles and timestamps. Chats and transcripts are saved in `~/Library/Application Support/SpeakerScribe`.
+- **Accessible:**
+  - Full VoiceOver support: labelled controls, a "Play from here" action on each transcript line, spoken talk-time stats, and an announcement when a chat answer arrives.
+  - Live Markdown copies of every transcript (see below).
+  - **Copy Transcript** in the toolbar.
 
 ### How chat fits a long meeting into a small on-device model
 
@@ -34,6 +53,64 @@ Apple's on-device model has a context window of about 4K tokens, so `ChatEngine`
    - If needed, it condenses those notes further.
    - It answers from the notes.
    - The notes are cached with the transcript, so later broad questions are instant. Renaming or merging speakers clears the cache.
+
+## Accessible transcripts (Markdown copies)
+
+By default SpeakerScribe keeps a plain-text copy of every transcript in `~/Documents/SpeakerScribe`. You can change the location, or turn this off, in Settings.
+
+```
+~/Documents/SpeakerScribe/
+  Client ACME/
+    Kickoff.md
+    Pricing review.md
+  Weekly standup 2026-11-03.md        <- unfiled
+```
+
+- Each file starts with YAML front matter (title, id, date, duration, folder, speakers, source file), followed by a speaker stats table and the transcript.
+- The copies stay in sync with renames, speaker edits, folder moves and deletions.
+- Only files the app wrote itself, which it tracks in a hidden manifest, are ever changed or deleted. Your own notes in that folder are safe.
+- Because they are plain files, Spotlight, Obsidian, grep and backup tools can all read them.
+
+## Local MCP server
+
+The app bundle includes `speakerscribe-mcp`, a **read-only** Model Context Protocol server that runs over stdio:
+
+- It reads the same library the app writes, fresh on every call.
+- It makes no network connections.
+- It only runs when an MCP client launches it.
+- It does the same job as a cloud connector such as Plaud's, but entirely on your Mac.
+
+| Tool | What it does |
+|---|---|
+| `list_folders` | Folders, with recording counts and total duration |
+| `list_recordings` | Recordings (newest first), filterable by folder or by a title/speaker substring |
+| `search_transcripts` | The most relevant speaker-attributed passages for a question or topic, in one folder or across all recordings |
+| `get_transcript` | Full `[m:ss] Speaker: text` transcript of one recording. Supports a time window and pagination for long recordings |
+| `get_recording_info` | Date, duration, folder, source file, talk time per speaker, plus any summary already generated in the app |
+
+**Setup:** open **Settings → MCP server** in the app, which has copy buttons for both of these.
+
+For **Claude Desktop**, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "speakerscribe": {
+      "command": "/Applications/SpeakerScribe.app/Contents/MacOS/speakerscribe-mcp"
+    }
+  }
+}
+```
+
+For **Claude Code**:
+
+```bash
+claude mcp add speakerscribe -- /Applications/SpeakerScribe.app/Contents/MacOS/speakerscribe-mcp
+```
+
+To check the server outside any client, run `scripts/mcp-smoke-test.sh`. It sends `initialize`, `tools/list` and a couple of tool calls, then prints the responses. To point the app and the server at a different library, set `SPEAKERSCRIBE_LIBRARY`.
+
+> When Claude Desktop or Claude Code answers through MCP, the excerpts it fetches are sent to Claude in the cloud, the same as any other connector. For a fully offline experience, use the in-app chat.
 
 ## Requirements
 
@@ -51,6 +128,8 @@ git clone <this repo> && cd SpeakerScribe
 open build/SpeakerScribe.app
 ```
 
+To run the unit tests (alignment, editing, export, Markdown mirror, MCP tools), use `swift test`.
+
 You can also run `open Package.swift` to work in Xcode, then press ⌘R. For quick iteration from the terminal, use `swift run -c release`. Use release builds when you process real files, because debug builds of the ML pipeline are much slower.
 
 The first transcription takes longer because the models download and compile. After that, an hour of audio typically takes well under a minute on an M-series Mac.
@@ -58,13 +137,23 @@ The first transcription takes longer because the models download and compile. Af
 ## Project layout
 
 ```
-Sources/SpeakerScribe/
-  App/        SpeakerScribeApp (entry, AppDelegate), AppModel (job queue + settings), AudioPlayer
-  Pipeline/   AudioLoader (any file -> 16 kHz mono), TranscriptionEngine (ASR + diarization), SpeakerAligner
-  Chat/       ChatEngine (context strategy + Foundation Models backend), Retriever (hybrid search)
-  Models/     Transcript types, editing ops (rename/merge/reassign), TranscriptStore (JSON persistence)
-  Export/     TXT / Markdown / SRT / VTT / JSON
-  Views/      Sidebar, transcript, chat, settings
+Sources/
+  SpeakerScribeCore/     Shared, ML-free, unit-tested
+    Transcript.swift       Transcript / Speaker / Utterance / Folder / ChatMessage types
+    Transcript+Editing     rename / merge / reassign speakers
+    SpeakerAligner         words + diarization spans -> speaker turns
+    Retriever              hybrid keyword + embedding passage search
+    Exporter               TXT / Markdown (front matter) / SRT / VTT / JSON
+    MarkdownMirror         live .md copies with a manifest
+    Library, LibraryTools  on-disk library + the queries behind the MCP tools
+  SpeakerScribe/          The app
+    App/                   entry point, AppModel (job queue, settings), AudioPlayer
+    Pipeline/              AudioLoader, TranscriptionEngine (FluidAudio ASR + diarization)
+    Chat/                  ChatEngine (context strategy + Apple Foundation Models)
+    Models/                TranscriptStore (persistence, folders, mirror sync)
+    Views/                 sidebar with folders, transcript, folder view, chat, settings
+  speakerscribe-mcp/      stdio MCP server (JSON-RPC), uses SpeakerScribeCore
+Tests/SpeakerScribeCoreTests/
 ```
 
 ## Tuning tips

@@ -1,6 +1,7 @@
 import CoreML
 import FluidAudio
 import Foundation
+import SpeakerScribeCore
 
 enum ASRModelChoice: String, CaseIterable, Identifiable, Codable, Sendable {
     /// Parakeet Ultra: 25 European languages, auto language detection.

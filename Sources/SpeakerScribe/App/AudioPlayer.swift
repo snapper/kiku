@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import SpeakerScribeCore
 
 /// Plays the source recording so you can click any utterance to hear it.
 @MainActor

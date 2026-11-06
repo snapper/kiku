@@ -1,7 +1,7 @@
 import Foundation
 
 extension Transcript {
-    mutating func renameSpeaker(_ key: String, to name: String) {
+    public mutating func renameSpeaker(_ key: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let i = speakers.firstIndex(where: { $0.id == key }) else { return }
         speakers[i].name = trimmed
@@ -9,7 +9,7 @@ extension Transcript {
     }
 
     /// Diarization sometimes splits one person into two clusters; fold `source` into `target`.
-    mutating func mergeSpeaker(_ source: String, into target: String) {
+    public mutating func mergeSpeaker(_ source: String, into target: String) {
         guard source != target, speaker(target) != nil else { return }
         for i in utterances.indices where utterances[i].speakerKey == source {
             utterances[i].speakerKey = target
@@ -19,7 +19,7 @@ extension Transcript {
         invalidateChatCaches()
     }
 
-    mutating func reassign(utterance id: UUID, to key: String) {
+    public mutating func reassign(utterance id: UUID, to key: String) {
         guard speaker(key) != nil, let i = utterances.firstIndex(where: { $0.id == id }) else { return }
         utterances[i].speakerKey = key
         coalesceAdjacentUtterances()
@@ -28,7 +28,7 @@ extension Transcript {
 
     /// Adds a new, empty speaker (e.g. to split someone out by reassigning lines to them).
     @discardableResult
-    mutating func addSpeaker() -> String {
+    public mutating func addSpeaker() -> String {
         var n = speakers.count + 1
         while speakers.contains(where: { $0.id == "spk\(n)" }) { n += 1 }
         let key = "spk\(n)"
@@ -39,7 +39,7 @@ extension Transcript {
     }
 
     /// Merge neighbouring utterances by the same speaker separated by a short pause.
-    mutating func coalesceAdjacentUtterances(maxGap: Double = 1.5) {
+    public mutating func coalesceAdjacentUtterances(maxGap: Double = 1.5) {
         var merged: [Utterance] = []
         for u in utterances {
             if var last = merged.last, last.speakerKey == u.speakerKey, u.start - last.end <= maxGap {

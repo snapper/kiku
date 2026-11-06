@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import FluidAudio
+import SpeakerScribeCore
 
 enum AudioLoaderError: LocalizedError {
     case noAudioTrack

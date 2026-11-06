@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SpeakerScribeCore
 
 enum SpeakerPalette {
     static let colors: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .red, .indigo, .brown, .mint, .cyan, .yellow]
@@ -34,13 +35,25 @@ struct TranscriptView: View {
             .toolbar {
                 ToolbarItemGroup {
                     Menu {
+                        MoveToMenu(transcriptIDs: [transcript.id], current: transcript.folderID)
+                    } label: {
+                        Label("Move", systemImage: "folder")
+                    }
+                    .help("Move to a folder")
+
+                    Menu {
+                        Button("Copy Transcript") { copy(transcript) }
+                        if store.markdownMirrorEnabled {
+                            Button("Show Markdown Copy in Finder") { revealMarkdown(transcript) }
+                        }
+                        Divider()
                         ForEach(ExportFormat.allCases) { format in
-                            Button(format.label) { export(transcript, as: format) }
+                            Button("Export \(format.label)…") { export(transcript, as: format) }
                         }
                     } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
+                        Label("Share", systemImage: "square.and.arrow.up")
                     }
-                    .help("Export transcript")
+                    .help("Copy, reveal or export the transcript")
 
                     Toggle(isOn: $showChat) {
                         Label("Chat", systemImage: "bubble.right")
@@ -50,6 +63,21 @@ struct TranscriptView: View {
             }
             .onAppear { player.load(transcript.sourceURL) }
             .onDisappear { player.stop() }
+        }
+    }
+
+    private func copy(_ t: Transcript) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(t.plainText(), forType: .string)
+    }
+
+    private func revealMarkdown(_ t: Transcript) {
+        guard let rel = MarkdownMirror.paths(transcripts: store.transcripts, folders: store.folders)[t.id] else { return }
+        let url = store.markdownMirrorURL.appendingPathComponent(rel)
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(store.markdownMirrorURL)
         }
     }
 
@@ -96,6 +124,13 @@ struct TranscriptHeader: View {
             }
             .frame(height: 6)
             .clipShape(Capsule())
+            .accessibilityElement()
+            .accessibilityLabel("Talk time")
+            .accessibilityValue(
+                transcript.speakerStats
+                    .map { "\($0.speaker.name) \(Int(($0.share * 100).rounded())) percent" }
+                    .joined(separator: ", ")
+            )
 
             // Speaker chips (click to rename / merge)
             FlowLayout(spacing: 8) {
@@ -140,6 +175,12 @@ struct SpeakerChip: View {
         }
         .buttonStyle(.plain)
         .help("Click to rename · \(TimeFormat.duration(stat.talkTime)) talk time, \(stat.wordCount) words")
+        .accessibilityLabel("\(stat.speaker.name), \(Int((stat.share * 100).rounded())) percent of talk time, \(TimeFormat.spoken(stat.talkTime))")
+        .accessibilityHint("Rename this speaker. More actions in the context menu.")
+        .accessibilityAction(named: "Rename") {
+            draft = stat.speaker.name
+            editing = true
+        }
         .popover(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Rename speaker").font(.headline)
@@ -184,18 +225,24 @@ struct PlayerBar: View {
         if player.isAvailable {
             HStack(spacing: 12) {
                 Button { player.skip(-10) } label: { Image(systemName: "gobackward.10") }
+                    .accessibilityLabel("Back 10 seconds")
                 Button { player.togglePlay() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 16)
                 }
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 Button { player.skip(10) } label: { Image(systemName: "goforward.10") }
+                    .accessibilityLabel("Forward 10 seconds")
 
                 Slider(
                     value: Binding(get: { min(player.currentTime, duration) }, set: { player.play(from: $0) }),
                     in: 0...max(duration, 1)
                 )
+                .accessibilityLabel("Playback position")
+                .accessibilityValue("\(TimeFormat.spoken(player.currentTime)) of \(TimeFormat.spoken(duration))")
                 Text("\(TimeFormat.clock(player.currentTime)) / \(TimeFormat.clock(duration))")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .buttonStyle(.borderless)
         } else {
@@ -269,7 +316,7 @@ struct UtteranceRow: View {
     var body: some View {
         let color = SpeakerPalette.color(speaker?.colorIndex ?? 0)
         HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3)
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(speaker?.name ?? utterance.speakerKey)
@@ -290,6 +337,11 @@ struct UtteranceRow: View {
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isActive ? color.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(speaker?.name ?? utterance.speakerKey), at \(TimeFormat.spoken(utterance.start))")
+        .accessibilityValue(utterance.text)
+        .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        .accessibilityAction(named: "Play from here", onPlay)
     }
 }
 

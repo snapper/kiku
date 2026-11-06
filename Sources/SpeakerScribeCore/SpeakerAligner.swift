@@ -1,28 +1,36 @@
 import Foundation
 
 /// A diarization span: "this speaker was talking between start and end".
-struct SpeakerSpan: Sendable {
-    var speaker: String
-    var start: Double
-    var end: Double
+public struct SpeakerSpan: Sendable {
+    public var speaker: String
+    public var start: Double
+    public var end: Double
+
+    public init(speaker: String, start: Double, end: Double) {
+        self.speaker = speaker
+        self.start = start
+        self.end = end
+    }
 }
 
 /// Merges word-level ASR output with diarization spans into speaker-attributed utterances.
 ///
 /// Pure Swift with no Apple-framework dependencies so it can be unit-tested anywhere.
-enum SpeakerAligner {
+public enum SpeakerAligner {
 
-    struct Options {
+    public struct Options {
         /// Start a new utterance (same speaker) after a silence this long.
-        var maxGap: Double = 1.5
+        public var maxGap: Double = 1.5
         /// Break very long monologues at the next sentence end after this many seconds.
-        var maxUtteranceDuration: Double = 45
+        public var maxUtteranceDuration: Double = 45
         /// Words shorter than this that flip speaker between two identical neighbours are
         /// treated as boundary jitter and re-assigned to the neighbours' speaker.
-        var jitterWordMaxDuration: Double = 0.6
+        public var jitterWordMaxDuration: Double = 0.6
+
+        public init() {}
     }
 
-    static func align(
+    public static func align(
         words: [Word],
         spans rawSpans: [SpeakerSpan],
         options: Options = Options()
@@ -93,7 +101,7 @@ enum SpeakerAligner {
 
     // MARK: - Helpers
 
-    static func assign(word: Word, spans: [SpeakerSpan]) -> String {
+    public static func assign(word: Word, spans: [SpeakerSpan]) -> String {
         guard !spans.isEmpty else { return "unknown" }
 
         var bestOverlap = 0.0
@@ -122,11 +130,11 @@ enum SpeakerAligner {
         return nearest
     }
 
-    static func joinWords(_ words: [Word]) -> String {
+    public static func joinWords(_ words: [Word]) -> String {
         words.map(\.text).joined(separator: " ")
     }
 
-    static func endsSentence(_ text: String) -> Bool {
+    public static func endsSentence(_ text: String) -> Bool {
         guard let c = text.last else { return false }
         return ".?!…。？！".contains(c)
     }

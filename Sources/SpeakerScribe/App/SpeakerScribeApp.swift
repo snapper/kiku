@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SpeakerScribeCore
 
 @main
 struct SpeakerScribeApp: App {
@@ -31,6 +32,7 @@ struct SpeakerScribeApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model)
+                .environmentObject(store)
         }
     }
 }

@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import SpeakerScribeCore
 
 enum ChatScope: Equatable {
     case transcript(UUID)
+    case folder(UUID)
     case library
 }
 
@@ -19,6 +21,7 @@ struct ChatView: View {
     private var messages: [ChatMessage] {
         switch scope {
         case .library: return store.libraryChat
+        case .folder(let id): return store.folder(id)?.chat ?? []
         case .transcript(let id): return store.transcript(id)?.chat ?? []
         }
     }
@@ -26,14 +29,15 @@ struct ChatView: View {
     private var scopeTranscripts: [Transcript] {
         switch scope {
         case .library: return store.transcripts
+        case .folder(let id): return store.transcripts(inFolder: id)
         case .transcript(let id): return store.transcript(id).map { [$0] } ?? []
         }
     }
 
     private var suggestions: [String] {
         switch scope {
-        case .library:
-            return ["What did we decide across my recent meetings?", "Which recording talks about the budget?", "List every action item assigned to me"]
+        case .library, .folder:
+            return ["What did we decide across these meetings?", "Which recording talks about the budget?", "List every action item and who owns it"]
         case .transcript:
             return ["Summarize this conversation", "What are the action items and who owns them?", "What were the main disagreements?"]
         }
@@ -59,6 +63,7 @@ struct ChatView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .id("thinking")
+                            .accessibilityElement(children: .combine)
                         }
                     }
                     .padding(14)
@@ -84,8 +89,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack {
-            Label(scope == .library ? "Ask all recordings" : "Ask this recording",
-                  systemImage: "bubble.left.and.text.bubble.right")
+            Label(headerTitle, systemImage: "bubble.left.and.text.bubble.right")
                 .font(.headline)
             Spacer()
             if !messages.isEmpty {
@@ -109,7 +113,7 @@ struct ChatView: View {
                 Text("Transcribe a recording first, then ask questions about it here.")
                     .foregroundStyle(.secondary)
             } else {
-                Text("Ask anything about \(scope == .library ? "your recordings" : "this conversation"). Answers are generated on-device by Apple Intelligence and cite timestamps.")
+                Text("Ask anything about \(scopeDescription). Answers are generated on-device by Apple Intelligence and cite timestamps.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(suggestions, id: \.self) { s in
@@ -128,6 +132,7 @@ struct ChatView: View {
                 .textFieldStyle(.plain)
                 .lineLimit(1...5)
                 .focused($inputFocused)
+                .accessibilityLabel("Question")
                 .onSubmit { send(draft) }
                 .disabled(!canChat)
             Button {
@@ -135,10 +140,27 @@ struct ChatView: View {
             } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.title2)
             }
+            .accessibilityLabel("Send question")
             .buttonStyle(.borderless)
             .disabled(!canChat || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking)
         }
         .padding(12)
+    }
+
+    private var headerTitle: String {
+        switch scope {
+        case .library: return "Ask all recordings"
+        case .folder(let id): return "Ask “\(store.folder(id)?.name ?? "folder")”"
+        case .transcript: return "Ask this recording"
+        }
+    }
+
+    private var scopeDescription: String {
+        switch scope {
+        case .library: return "all \(scopeTranscripts.count) recordings"
+        case .folder: return "the \(scopeTranscripts.count) recording\(scopeTranscripts.count == 1 ? "" : "s") in this folder"
+        case .transcript: return "this conversation"
+        }
     }
 
     private var canChat: Bool {
@@ -166,6 +188,7 @@ struct ChatView: View {
                 reply = "⚠️ \(error.localizedDescription)"
             }
             append(ChatMessage(role: .assistant, text: reply))
+            AccessibilityNotification.Announcement("Answer ready").post()
 
             // Persist any section notes / summaries computed for this answer so the next
             // broad question is instant.
@@ -186,6 +209,7 @@ struct ChatView: View {
     private func append(_ message: ChatMessage) {
         switch scope {
         case .library: store.libraryChat.append(message)
+        case .folder(let id): store.updateFolder(id) { $0.chat.append(message) }
         case .transcript(let id): store.update(id) { $0.chat.append(message) }
         }
     }
@@ -193,6 +217,7 @@ struct ChatView: View {
     private func clear() {
         switch scope {
         case .library: store.libraryChat = []
+        case .folder(let id): store.updateFolder(id) { $0.chat = [] }
         case .transcript(let id): store.update(id) { $0.chat = [] }
         }
     }
@@ -215,6 +240,9 @@ struct MessageBubble: View {
                 .fixedSize(horizontal: false, vertical: true)
             if message.role == .assistant { Spacer(minLength: 40) }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message.role == .user ? "You asked" : "Answer")
+        .accessibilityValue(message.text)
     }
 
     private var rendered: AttributedString {

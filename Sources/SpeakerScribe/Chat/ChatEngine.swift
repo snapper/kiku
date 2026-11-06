@@ -2,6 +2,7 @@ import Foundation
 
 #if canImport(FoundationModels)
 import FoundationModels
+import SpeakerScribeCore
 #endif
 
 enum ChatAvailability: Equatable {
