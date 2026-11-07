@@ -53,4 +53,35 @@ extension Transcript {
         }
         utterances = merged
     }
+
+    /// After re-transcribing, give the new speaker clusters the names the user had assigned,
+    /// matching each new speaker to the old speaker it overlaps most in time.
+    /// Only names the user changed (not "Speaker N") are carried, and each at most once.
+    public mutating func carryOverSpeakerNames(from old: Transcript, minimumShare: Double = 0.5) {
+        // overlap[newKey][oldKey] = seconds both were attributed the same audio
+        var overlap: [String: [String: Double]] = [:]
+        var newTime: [String: Double] = [:]
+        for n in utterances {
+            newTime[n.speakerKey, default: 0] += n.end - n.start
+            for o in old.utterances where o.end > n.start && o.start < n.end {
+                overlap[n.speakerKey, default: [:]][o.speakerKey, default: 0] += min(n.end, o.end) - max(n.start, o.start)
+            }
+        }
+        var pairs: [(new: String, old: String, seconds: Double)] = []
+        for (newKey, row) in overlap {
+            for (oldKey, seconds) in row { pairs.append((newKey, oldKey, seconds)) }
+        }
+        pairs.sort { $0.seconds > $1.seconds }
+
+        var usedNew = Set<String>(), usedOld = Set<String>()
+        for p in pairs where !usedNew.contains(p.new) && !usedOld.contains(p.old) {
+            guard let oldSpeaker = old.speaker(p.old), !Vocabulary.isDefaultSpeakerName(oldSpeaker.name),
+                  p.seconds >= minimumShare * (newTime[p.new] ?? .infinity),
+                  let i = speakers.firstIndex(where: { $0.id == p.new })
+            else { continue }
+            speakers[i].name = oldSpeaker.name
+            usedNew.insert(p.new)
+            usedOld.insert(p.old)
+        }
+    }
 }

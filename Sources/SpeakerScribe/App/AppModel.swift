@@ -21,6 +21,8 @@ struct Job: Identifiable, Equatable {
     let url: URL
     /// Folder the finished transcript is filed into (nil = Unfiled).
     var folderID: UUID?
+    /// When set, the result replaces this existing transcript (Re-transcribe).
+    var replacing: UUID?
     var state: State = .queued
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -35,6 +37,10 @@ final class AppModel: ObservableObject {
     @AppStorage("asrModel") var asrModel: ASRModelChoice = .multilingual
     @AppStorage("speakerCount") var speakerCount: Int = 0  // 0 = auto
     @AppStorage("clusteringThreshold") var clusteringThreshold: Double = 0.6
+    /// Global custom vocabulary, one term per line (see `Vocabulary.parse`).
+    @AppStorage("globalVocabulary") var globalVocabulary: String = ""
+    /// Also boost the names you've given speakers anywhere in your library.
+    @AppStorage("vocabularyIncludesSpeakerNames") var vocabularyIncludesSpeakerNames = true
 
     let store: TranscriptStore
     private let engine = TranscriptionEngine()
@@ -74,6 +80,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Run an existing recording through the pipeline again with the current settings and
+    /// vocabulary. Keeps its id, title, folder and chat; speaker names are carried over by
+    /// matching speakers on time overlap.
+    func retranscribe(_ transcriptID: UUID) {
+        guard let t = store.transcript(transcriptID),
+              !jobs.contains(where: { $0.replacing == transcriptID })
+        else { return }
+        var job = Job(url: t.sourceURL, folderID: t.folderID)
+        job.replacing = transcriptID
+        jobs.append(job)
+        selection = .job(job.id)
+        startWorkerIfNeeded()
+    }
+
+    /// The vocabulary that applies to a recording filed in `folder`.
+    func vocabulary(forFolder folder: UUID?) -> [VocabularyTerm] {
+        let folderTerms = folder.flatMap { store.folder($0) }.map { Vocabulary.parse($0.vocabulary) } ?? []
+        let names = vocabularyIncludesSpeakerNames ? Vocabulary.speakerNameTerms(from: store.transcripts) : []
+        // Folder terms first so their aliases win; cap names to keep the list focused.
+        return Vocabulary.merge(folderTerms, Vocabulary.parse(globalVocabulary), Array(names.prefix(200)))
+    }
+
     func cancel(_ jobID: UUID) {
         if case .running = jobs.first(where: { $0.id == jobID })?.state {
             worker?.cancel()
@@ -111,6 +139,7 @@ final class AppModel: ObservableObject {
             let model = asrModel
             let engine = self.engine
             let url = job.url
+            let terms = self.vocabulary(forFolder: job.folderID)
 
             do {
                 let accessing = url.startAccessingSecurityScopedResource()
@@ -118,13 +147,22 @@ final class AppModel: ObservableObject {
 
                 // `transcribe` is nonisolated async, so the heavy work runs off the main actor,
                 // while staying in this task so Cancel propagates into the pipeline.
-                var transcript = try await engine.transcribe(url: url, model: model, diarization: options) {
-                    stage in
+                var transcript = try await engine.transcribe(
+                    url: url, model: model, diarization: options, vocabulary: terms
+                ) { stage in
                     Task { @MainActor [weak self] in self?.setState(id, .running(stage)) }
                 }
 
                 if let folder = job.folderID, store.folder(folder) != nil {
                     transcript.folderID = folder
+                }
+                if let oldID = job.replacing, let old = store.transcript(oldID) {
+                    transcript.carryOverSpeakerNames(from: old)
+                    transcript.id = old.id
+                    transcript.title = old.title
+                    transcript.createdAt = old.createdAt
+                    transcript.folderID = old.folderID
+                    transcript.chat = old.chat
                 }
                 store.upsert(transcript)
                 jobs.removeAll { $0.id == id }

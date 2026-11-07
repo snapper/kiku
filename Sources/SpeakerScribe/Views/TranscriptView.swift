@@ -9,6 +9,7 @@ enum SpeakerPalette {
 
 struct TranscriptView: View {
     @EnvironmentObject private var store: TranscriptStore
+    @EnvironmentObject private var model: AppModel
     @StateObject private var player = AudioPlayer()
     let transcriptID: UUID
 
@@ -46,6 +47,9 @@ struct TranscriptView: View {
                         if store.markdownMirrorEnabled {
                             Button("Show Markdown Copy in Finder") { revealMarkdown(transcript) }
                         }
+                        Divider()
+                        Button("Re-transcribe with Current Settings") { model.retranscribe(transcript.id) }
+                            .disabled(!FileManager.default.fileExists(atPath: transcript.sourcePath))
                         Divider()
                         ForEach(ExportFormat.allCases) { format in
                             Button("Export \(format.label)…") { export(transcript, as: format) }
@@ -110,6 +114,9 @@ struct TranscriptHeader: View {
                 Text("\(TimeFormat.duration(transcript.duration)) · \(transcript.modelName)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let corrections = transcript.vocabularyCorrections {
+                    VocabularyBadge(corrections: corrections)
+                }
             }
 
             // Talk-time bar
@@ -378,6 +385,38 @@ struct FlowLayout: Layout {
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+
+/// Shows what custom vocabulary changed in this transcript.
+struct VocabularyBadge: View {
+    let corrections: [String]
+    @State private var showing = false
+
+    var body: some View {
+        Button {
+            showing = true
+        } label: {
+            Label("\(corrections.count)", systemImage: "character.book.closed")
+                .font(.caption)
+        }
+        .buttonStyle(.borderless)
+        .help("Custom vocabulary corrections")
+        .accessibilityLabel("\(corrections.count) custom vocabulary correction\(corrections.count == 1 ? "" : "s")")
+        .popover(isPresented: $showing) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Custom vocabulary").font(.headline)
+                if corrections.isEmpty {
+                    Text("Vocabulary was applied; nothing needed correcting.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(corrections, id: \.self) { Text($0).font(.callout.monospaced()) }
+                }
+            }
+            .padding()
+            .frame(minWidth: 240, alignment: .leading)
         }
     }
 }

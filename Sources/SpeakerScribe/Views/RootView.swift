@@ -309,6 +309,7 @@ struct FolderView: View {
     @EnvironmentObject private var store: TranscriptStore
     @EnvironmentObject private var model: AppModel
     let folderID: UUID
+    @State private var editingVocabulary = false
 
     var body: some View {
         if let folder = store.folder(folderID) {
@@ -320,6 +321,8 @@ struct FolderView: View {
                             Label(folder.name, systemImage: "folder")
                                 .font(.title2.weight(.semibold))
                             Spacer()
+                            Button("Vocabulary…") { editingVocabulary = true }
+                                .help("Names and terms to recognise correctly in this folder")
                             Button("Rename…") { model.folderBeingRenamed = folderID }
                         }
                         Text("\(recordings.count) recording\(recordings.count == 1 ? "" : "s") · \(TimeFormat.duration(recordings.reduce(0) { $0 + $1.duration })) total")
@@ -371,7 +374,62 @@ struct FolderView: View {
                     .frame(minWidth: 320, idealWidth: 400)
             }
             .navigationTitle(folder.name)
+            .sheet(isPresented: $editingVocabulary) {
+                FolderVocabularySheet(folderID: folderID)
+            }
         }
+    }
+}
+
+struct FolderVocabularySheet: View {
+    @EnvironmentObject private var store: TranscriptStore
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let folderID: UUID
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Vocabulary for “\(store.folder(folderID)?.name ?? "")”").font(.headline)
+            Text("Used together with your global vocabulary for recordings in this folder, e.g. client names, products, project codenames. One term per line; optionally add what it gets misheard as after “=”.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text)
+                .font(.body.monospaced())
+                .frame(minHeight: 180)
+                .border(Color.secondary.opacity(0.3))
+                .accessibilityLabel("Folder vocabulary terms")
+            let short = Vocabulary.tooShort(Vocabulary.parse(text))
+            if !short.isEmpty {
+                Label("Ignored (too short): \(short.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            HStack {
+                Button("Save & Re-transcribe Folder") {
+                    save()
+                    for t in store.transcripts(inFolder: folderID) { model.retranscribe(t.id) }
+                    dismiss()
+                }
+                .disabled(store.transcripts(inFolder: folderID).isEmpty)
+                .help("Run every recording in this folder again with the new vocabulary")
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") {
+                    save()
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .onAppear { text = store.folder(folderID)?.vocabulary ?? "" }
+    }
+
+    private func save() {
+        store.updateFolder(folderID) { $0.vocabulary = text }
     }
 }
 
@@ -417,6 +475,11 @@ struct JobView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(job.title).font(.title2.weight(.semibold))
+            if job.replacing != nil {
+                Label("Re-transcribing. Speaker names you set will be kept where possible.", systemImage: "arrow.clockwise")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             if let folder = job.folderID.flatMap({ store.folder($0) }) {
                 Label("Will be filed in “\(folder.name)”", systemImage: "folder")
                     .font(.callout)

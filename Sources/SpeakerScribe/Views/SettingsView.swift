@@ -11,9 +11,49 @@ struct SettingsView: View {
         Form {
             Section("Transcription") {
                 Picker("Speech model", selection: $model.asrModel) {
-                    ForEach(ASRModelChoice.allCases) { Text($0.label).tag($0) }
+                    ForEach(ASRModelChoice.allCases) { choice in
+                        Text(choice.label + (choice.isSupported ? "" : " (needs macOS 15)"))
+                            .tag(choice)
+                            .selectionDisabled(!choice.isSupported)
+                    }
                 }
-                Text("Models download once from Hugging Face on first use (~0.5 GB), then run offline on the Neural Engine.")
+                Text(model.asrModel.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Models download once from Hugging Face on first use, then run offline on the Neural Engine.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Custom vocabulary") {
+                Text("Names, companies and jargon the recogniser should get right. One term per line; optionally list what it mishears after “=”. Folders can add their own terms (folder view → Vocabulary).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $model.globalVocabulary)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 90)
+                    .overlay(alignment: .topLeading) {
+                        if model.globalVocabulary.isEmpty {
+                            Text("Tincrane = tin crane, tin-crane\nKubernetes\nPyTorch")
+                                .font(.body.monospaced())
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 1)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel("Custom vocabulary terms")
+                let short = Vocabulary.tooShort(Vocabulary.parse(model.globalVocabulary))
+                if !short.isEmpty {
+                    Label("Ignored (need at least \(Vocabulary.minimumTermLength) characters): \(short.joined(separator: ", "))",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Toggle("Also boost names I've given speakers", isOn: $model.vocabularyIncludesSpeakerNames)
+                Text("Applies to new transcriptions. To update an existing one, use Share → Re-transcribe. The first use downloads a ~100 MB helper model.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -110,7 +150,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 600, height: 680)
+        .frame(width: 620, height: 760)
         .padding(.vertical, 8)
     }
 

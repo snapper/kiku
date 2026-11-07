@@ -68,15 +68,18 @@ public struct Folder: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     public var createdAt: Date
     public var chat: [ChatMessage]
+    /// Custom vocabulary for recordings in this folder (one term per line, see `Vocabulary.parse`).
+    public var vocabulary: String
 
-    public init(id: UUID = UUID(), name: String, createdAt: Date = Date(), chat: [ChatMessage] = []) {
+    public init(id: UUID = UUID(), name: String, createdAt: Date = Date(), chat: [ChatMessage] = [], vocabulary: String = "") {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.chat = chat
+        self.vocabulary = vocabulary
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, createdAt, chat }
+    private enum CodingKeys: String, CodingKey { case id, name, createdAt, chat, vocabulary }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,6 +87,7 @@ public struct Folder: Codable, Identifiable, Hashable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         chat = try c.decodeIfPresent([ChatMessage].self, forKey: .chat) ?? []
+        vocabulary = try c.decodeIfPresent(String.self, forKey: .vocabulary) ?? ""
     }
 }
 
@@ -104,6 +108,8 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     public var sectionNotes: [String]?
     /// Cached condensed summary used when chatting across many recordings.
     public var summary: String?
+    /// Corrections made by custom vocabulary, e.g. "tin crane → Tincrane".
+    public var vocabularyCorrections: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -117,7 +123,8 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         folderID: UUID? = nil,
         chat: [ChatMessage] = [],
         sectionNotes: [String]? = nil,
-        summary: String? = nil
+        summary: String? = nil,
+        vocabularyCorrections: [String]? = nil
     ) {
         self.id = id
         self.title = title
@@ -131,11 +138,12 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         self.chat = chat
         self.sectionNotes = sectionNotes
         self.summary = summary
+        self.vocabularyCorrections = vocabularyCorrections
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, sourcePath, createdAt, duration, modelName, speakers, utterances
-        case folderID, chat, sectionNotes, summary
+        case folderID, chat, sectionNotes, summary, vocabularyCorrections
     }
 
     /// Tolerant decoding so files written by older versions keep loading.
@@ -153,6 +161,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         chat = try c.decodeIfPresent([ChatMessage].self, forKey: .chat) ?? []
         sectionNotes = try c.decodeIfPresent([String].self, forKey: .sectionNotes)
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
+        vocabularyCorrections = try c.decodeIfPresent([String].self, forKey: .vocabularyCorrections)
     }
 
     public var sourceURL: URL { URL(fileURLWithPath: sourcePath) }

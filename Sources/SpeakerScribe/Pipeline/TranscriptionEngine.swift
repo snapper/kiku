@@ -4,31 +4,49 @@ import Foundation
 import SpeakerScribeCore
 
 enum ASRModelChoice: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// Parakeet Ultra: 25 European languages, auto language detection.
+    /// Parakeet Ultra: most accurate model available; 25 European languages, auto-detected.
     case multilingual
-    /// Parakeet TDT v2: English only, best recall on English.
-    case english
+    /// Phonon-2: fastest; English only; slightly less accurate (macOS 15+).
+    /// (Raw value changed from the old "english"/Parakeet v2 option, which wasn't more accurate;
+    /// a stored "english" no longer parses, so @AppStorage falls back to `.multilingual`.)
+    case fastEnglish
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .multilingual: return "Multilingual (25 languages)"
-        case .english: return "English only (higher accuracy)"
+        case .multilingual: return "Most accurate: Parakeet Ultra (25 languages)"
+        case .fastEnglish: return "Fastest: Phonon-2 (English only)"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .multilingual:
+            return "Best accuracy on English and all 25 supported European languages. ~630 MB download."
+        case .fastEnglish:
+            return "A little faster than Ultra but less accurate, especially on long recordings (about 17% vs 13.5% word error on a 1-hour earnings-call test). ~360 MB download. Requires macOS 15."
         }
     }
 
     var version: AsrModelVersion {
         switch self {
         case .multilingual: return .ultra
-        case .english: return .v2
+        case .fastEnglish: return .phonon2
         }
     }
 
     var modelName: String {
         switch self {
         case .multilingual: return "Parakeet Ultra"
-        case .english: return "Parakeet TDT v2"
+        case .fastEnglish: return "Phonon-2"
+        }
+    }
+
+    var isSupported: Bool {
+        switch self {
+        case .multilingual: return true
+        case .fastEnglish: return ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15
         }
     }
 }
@@ -44,6 +62,7 @@ enum PipelineStage: Equatable, Sendable {
     case preparingModels(String, Double?)
     case decodingAudio
     case transcribing(Double?)
+    case applyingVocabulary
     case identifyingSpeakers(Double?)
     case aligning
 
@@ -52,6 +71,7 @@ enum PipelineStage: Equatable, Sendable {
         case .preparingModels(let what, _): return what
         case .decodingAudio: return "Decoding audio…"
         case .transcribing: return "Transcribing…"
+        case .applyingVocabulary: return "Applying custom vocabulary…"
         case .identifyingSpeakers: return "Identifying speakers…"
         case .aligning: return "Matching words to speakers…"
         }
@@ -73,16 +93,19 @@ enum PipelineStage: Equatable, Sendable {
 final class TranscriptionEngine: @unchecked Sendable {
     private var asr: AsrManager?
     private var loadedChoice: ASRModelChoice?
+    private var ctcModels: CtcModels?
 
     typealias ProgressSink = @Sendable (PipelineStage) -> Void
 
     func transcribe(
         url: URL,
-        model: ASRModelChoice,
+        model requested: ASRModelChoice,
         diarization: DiarizationOptions,
+        vocabulary: [VocabularyTerm] = [],
         progress: @escaping ProgressSink
     ) async throws -> Transcript {
         // 1. Models
+        let model = requested.isSupported ? requested : .multilingual
         let asr = try await asrManager(for: model, progress: progress)
 
         progress(.preparingModels("Loading speaker models…", nil))
@@ -114,10 +137,24 @@ final class TranscriptionEngine: @unchecked Sendable {
         // 3. Speech recognition with token timings
         progress(.transcribing(nil))
         let asrResult = try await runASR(asr, samples: samples, progress: progress)
-        let words = buildWordTimings(from: asrResult.tokenTimings ?? []).map {
+        var words = buildWordTimings(from: asrResult.tokenTimings ?? []).map {
             Word(text: $0.word, start: $0.startTime, end: $0.endTime)
         }
         try Task.checkCancellation()
+
+        // 3b. Custom vocabulary: rescore against CTC acoustic evidence, then map the corrected
+        // text back onto word timings. Never fatal: on any failure we keep the raw transcript.
+        var corrections: [String] = []
+        if !vocabulary.isEmpty, !words.isEmpty {
+            progress(.applyingVocabulary)
+            if let (fixed, applied) = await applyVocabulary(
+                vocabulary, result: asrResult, samples: samples, words: words, progress: progress)
+            {
+                words = fixed
+                corrections = applied
+            }
+            try Task.checkCancellation()
+        }
 
         // 4. Speaker diarization
         progress(.identifyingSpeakers(nil))
@@ -151,7 +188,8 @@ final class TranscriptionEngine: @unchecked Sendable {
             duration: duration,
             modelName: model.modelName,
             speakers: speakers,
-            utterances: utterances
+            utterances: utterances,
+            vocabularyCorrections: vocabulary.isEmpty ? nil : corrections
         )
     }
 
@@ -171,6 +209,38 @@ final class TranscriptionEngine: @unchecked Sendable {
         self.asr = manager
         self.loadedChoice = choice
         return manager
+    }
+
+    private func applyVocabulary(
+        _ terms: [VocabularyTerm], result: ASRResult, samples: [Float], words: [Word],
+        progress: @escaping ProgressSink
+    ) async -> ([Word], [String])? {
+        do {
+            if ctcModels == nil {
+                progress(.preparingModels("Downloading vocabulary model (first use, ~100 MB)…", nil))
+                ctcModels = try await CtcModels.downloadAndLoad(variant: .ctc110m)
+                progress(.applyingVocabulary)
+            }
+            guard let ctcModels else { return nil }
+            let context = CustomVocabularyContext(
+                terms: terms.map {
+                    CustomVocabularyTerm(text: $0.text, aliases: $0.aliases.isEmpty ? nil : $0.aliases)
+                })
+            let session = try await VocabularyBoostingSession(vocabulary: context, ctcModels: ctcModels)
+            guard
+                let output = await session.rescore(
+                    text: result.text, tokenTimings: result.tokenTimings ?? [], audioSamples: samples),
+                output.wasModified
+            else { return (words, []) }
+
+            let applied = output.replacements
+                .filter { $0.shouldReplace }
+                .compactMap { r in r.replacementWord.map { "\(r.originalWord) → \($0)" } }
+            return (WordRealigner.realign(words: words, correctedText: output.text), applied)
+        } catch {
+            NSLog("SpeakerScribe: vocabulary boosting skipped: \(error)")
+            return nil
+        }
     }
 
     private func runASR(_ asr: AsrManager, samples: [Float], progress: @escaping ProgressSink)

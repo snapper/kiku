@@ -11,7 +11,8 @@ Your transcripts are also available outside the app:
 
 | Step | What runs | Where |
 |---|---|---|
-| Speech-to-text with word timings | NVIDIA Parakeet (Ultra multilingual, or v2 English) via [FluidAudio](https://github.com/FluidInference/FluidAudio) | Core ML on the Neural Engine |
+| Speech-to-text with word timings | NVIDIA Parakeet Ultra (default, most accurate) or Phonon-2 (fast English) via [FluidAudio](https://github.com/FluidInference/FluidAudio) | Core ML on the Neural Engine |
+| Custom vocabulary | CTC keyword spotting + rescoring (Parakeet CTC 110M) | Core ML |
 | Speaker diarization | pyannote Community-1 (segmentation + WeSpeaker embeddings + VBx clustering) via FluidAudio | Core ML on the Neural Engine |
 | Word ↔ speaker alignment | `SpeakerAligner.swift` | Swift |
 | Chat | Apple Foundation Models (the Apple Intelligence on-device LLM) + on-device retrieval (NaturalLanguage embeddings) | On-device |
@@ -156,9 +157,40 @@ Sources/
 Tests/SpeakerScribeCoreTests/
 ```
 
+## Custom vocabulary
+
+Most mistakes in meeting transcripts are names, companies and jargon. There are three sources of vocabulary:
+
+- **Global terms** in Settings.
+- **Per-folder terms**: open a folder and click **Vocabulary…**. Use this for client names, products and codenames.
+- **Speaker names** you have set anywhere in your library. This is on by default.
+
+Use one term per line. You can list common mishearings after `=`:
+
+```
+Tincrane = tin crane, tin-crane
+Kubernetes
+```
+
+**How it works:**
+- FluidAudio checks each term against what was actually said, so it corrects words based on the audio rather than doing blind find-and-replace.
+- The corrected words are then mapped back onto the original word timings, so speaker attribution is unaffected.
+- The badge in the transcript header lists every correction that was made.
+- Terms shorter than 3 characters are ignored.
+
+**Existing recordings:** use **Share → Re-transcribe with Current Settings** on a recording, or **Save & Re-transcribe Folder** in a folder's vocabulary sheet. The recording keeps its title, folder and chat, and speaker names are carried over by matching speakers on time overlap.
+
 ## Tuning tips
 
 - **One person shows up as two speakers:** merge them in the UI, or raise *Speaker separation* toward "Fewer" in Settings.
 - **Two people are merged into one speaker:** lower the slider toward "More", or set the exact number of speakers.
-- **English-only audio:** pick *English only* in Settings. Parakeet v2 has better recall on English.
+- **Model choice:** keep **Parakeet Ultra** (the default). It is the most accurate model FluidAudio offers, on English as well as other languages:
+
+  | Model | Word error rate, 1-hour earnings calls |
+  |---|---|
+  | Parakeet Ultra | 13.5% |
+  | Parakeet v3 | 16.5% |
+  | Phonon-2 | 17.2% |
+
+  Choose **Phonon-2** only if speed matters more than accuracy. It is English-only and needs macOS 15.
 - **macOS 14:** the app works around an Apple Core ML bug that is known to crash diarization on macOS 14 ([FluidAudio#878](https://github.com/FluidInference/FluidAudio/issues/878)). If you still see crashes, macOS 15+ fixes it.
