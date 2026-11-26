@@ -3,6 +3,25 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Files that moved into SpeakerScribeCore in 0.2. Unpacking a newer archive over an older
+# folder leaves these behind, and their duplicate types break the build in confusing ways.
+STALE=(
+  Sources/SpeakerScribe/Models/Transcript.swift
+  Sources/SpeakerScribe/Models/Transcript+Editing.swift
+  Sources/SpeakerScribe/Chat/Retriever.swift
+  Sources/SpeakerScribe/Export/Exporter.swift
+  Sources/SpeakerScribe/Pipeline/SpeakerAligner.swift
+)
+FOUND=()
+for f in "${STALE[@]}"; do [[ -e "$f" ]] && FOUND+=("$f"); done
+if (( ${#FOUND[@]} )); then
+  echo "Found files left over from an older version (they now live in Sources/SpeakerScribeCore):" >&2
+  printf '  %s\n' "${FOUND[@]}" >&2
+  echo "Remove them with:  rm ${FOUND[*]}" >&2
+  echo "(Tip: unpack new versions into an empty folder instead of over the old one.)" >&2
+  exit 1
+fi
+
 # Guard against the Info.plist and the in-app version drifting apart.
 CODE_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/SpeakerScribe/App/AppInfo.swift)"
 PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"

@@ -149,8 +149,8 @@ final class AppModel: ObservableObject {
                 // while staying in this task so Cancel propagates into the pipeline.
                 var transcript = try await engine.transcribe(
                     url: url, model: model, diarization: options, vocabulary: terms
-                ) { stage in
-                    Task { @MainActor [weak self] in self?.setState(id, .running(stage)) }
+                ) { [weak self] stage in
+                    Task { @MainActor in self?.setState(id, .running(stage)) }
                 }
 
                 if let folder = job.folderID, store.folder(folder) != nil {

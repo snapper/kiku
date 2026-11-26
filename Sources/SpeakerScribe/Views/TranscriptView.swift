@@ -122,10 +122,10 @@ struct TranscriptHeader: View {
             // Talk-time bar
             GeometryReader { geo in
                 HStack(spacing: 2) {
-                    ForEach(transcript.speakerStats) { stat in
+                    ForEach(transcript.speakerStats) { item in
                         Rectangle()
-                            .fill(SpeakerPalette.color(stat.speaker.colorIndex))
-                            .frame(width: max(2, (geo.size.width - CGFloat(transcript.speakers.count * 2)) * stat.share))
+                            .fill(SpeakerPalette.color(item.speaker.colorIndex))
+                            .frame(width: max(2, (geo.size.width - CGFloat(transcript.speakers.count * 2)) * item.share))
                     }
                 }
             }
@@ -141,8 +141,8 @@ struct TranscriptHeader: View {
 
             // Speaker chips (click to rename / merge)
             FlowLayout(spacing: 8) {
-                ForEach(transcript.speakerStats) { stat in
-                    SpeakerChip(transcript: transcript, stat: stat)
+                ForEach(transcript.speakerStats) { item in
+                    SpeakerChip(transcript: transcript, speakerStat: item)
                 }
                 Button {
                     store.update(transcript.id) { _ = $0.addSpeaker() }
@@ -162,34 +162,42 @@ struct TranscriptHeader: View {
 struct SpeakerChip: View {
     @EnvironmentObject private var store: TranscriptStore
     let transcript: Transcript
-    let stat: Transcript.SpeakerStat
+    let speakerStat: Transcript.SpeakerStat
     @State private var editing = false
     @State private var draft = ""
 
-    private var lines: Int { transcript.lineCount(for: stat.speaker.id) }
-    private var others: [Speaker] { transcript.speakers.filter { $0.id != stat.speaker.id } }
+    private var lines: Int { transcript.lineCount(for: speakerStat.speaker.id) }
+    private var others: [Speaker] { transcript.speakers.filter { $0.id != speakerStat.speaker.id } }
     private var canRemove: Bool { !others.isEmpty }
+
+    private var sharePercent: Int { Int((speakerStat.share * 100).rounded()) }
+
+    private var accessibilityDescription: String {
+        let name = speakerStat.speaker.name
+        let time = TimeFormat.spoken(speakerStat.talkTime)
+        return "\(name), \(sharePercent) percent of talk time, \(time)"
+    }
 
     var body: some View {
         Button {
-            draft = stat.speaker.name
+            draft = speakerStat.speaker.name
             editing = true
         } label: {
             HStack(spacing: 6) {
-                Circle().fill(SpeakerPalette.color(stat.speaker.colorIndex)).frame(width: 9, height: 9)
-                Text(stat.speaker.name).fontWeight(.medium)
-                Text("\(Int((stat.share * 100).rounded()))%").foregroundStyle(.secondary)
+                Circle().fill(SpeakerPalette.color(speakerStat.speaker.colorIndex)).frame(width: 9, height: 9)
+                Text(speakerStat.speaker.name).fontWeight(.medium)
+                Text("\(Int((speakerStat.share * 100).rounded()))%").foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.quaternary.opacity(0.6), in: Capsule())
         }
         .buttonStyle(.plain)
-        .help("Click to rename · \(TimeFormat.duration(stat.talkTime)) talk time, \(stat.wordCount) words")
-        .accessibilityLabel("\(stat.speaker.name), \(Int((stat.share * 100).rounded())) percent of talk time, \(TimeFormat.spoken(stat.talkTime))")
+        .help("Click to rename · \(TimeFormat.duration(speakerStat.talkTime)) talk time, \(speakerStat.wordCount) words")
+        .accessibilityLabel(accessibilityDescription)
         .accessibilityHint("Rename this speaker. More actions in the context menu.")
         .accessibilityAction(named: "Rename") {
-            draft = stat.speaker.name
+            draft = speakerStat.speaker.name
             editing = true
         }
         .accessibilityAction(named: "Remove") {
@@ -213,7 +221,7 @@ struct SpeakerChip: View {
         }
         .contextMenu {
             Button("Rename…") {
-                draft = stat.speaker.name
+                draft = speakerStat.speaker.name
                 editing = true
             }
             Menu("Merge Into") {
@@ -248,11 +256,11 @@ struct SpeakerChip: View {
 
     private func remove(reassigningTo target: String?) {
         editing = false
-        store.update(transcript.id) { _ = $0.removeSpeaker(stat.speaker.id, reassigningTo: target) }
+        store.update(transcript.id) { _ = $0.removeSpeaker(speakerStat.speaker.id, reassigningTo: target) }
     }
 
     private func commit() {
-        store.update(transcript.id) { $0.renameSpeaker(stat.speaker.id, to: draft) }
+        store.update(transcript.id) { $0.renameSpeaker(speakerStat.speaker.id, to: draft) }
         editing = false
     }
 }
