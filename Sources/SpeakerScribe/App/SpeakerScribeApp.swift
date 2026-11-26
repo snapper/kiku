@@ -15,7 +15,7 @@ struct SpeakerScribeApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("SpeakerScribe") {
+        WindowGroup("SpeakerScribe \(AppInfo.version)") {
             RootView()
                 .environmentObject(store)
                 .environmentObject(model)

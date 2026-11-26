@@ -148,6 +148,17 @@ struct SettingsView: View {
                     NSWorkspace.shared.open(LibraryPaths.root)
                 }
             }
+
+            Section("About") {
+                LabeledContent("Version", value: AppInfo.version)
+                LabeledContent("Running from") {
+                    Text(Bundle.main.bundlePath)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 620, height: 760)
