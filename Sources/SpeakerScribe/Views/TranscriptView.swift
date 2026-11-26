@@ -166,6 +166,10 @@ struct SpeakerChip: View {
     @State private var editing = false
     @State private var draft = ""
 
+    private var lines: Int { transcript.lineCount(for: stat.speaker.id) }
+    private var others: [Speaker] { transcript.speakers.filter { $0.id != stat.speaker.id } }
+    private var canRemove: Bool { !others.isEmpty }
+
     var body: some View {
         Button {
             draft = stat.speaker.name
@@ -188,14 +192,18 @@ struct SpeakerChip: View {
             draft = stat.speaker.name
             editing = true
         }
+        .accessibilityAction(named: "Remove") {
+            if lines == 0 { remove(reassigningTo: nil) }
+        }
         .popover(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Rename speaker").font(.headline)
                 TextField("Name", text: $draft)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+                    .frame(width: 240)
                     .onSubmit(commit)
                 HStack {
+                    removeControl
                     Spacer()
                     Button("Cancel") { editing = false }
                     Button("Save", action: commit).keyboardShortcut(.defaultAction)
@@ -209,13 +217,38 @@ struct SpeakerChip: View {
                 editing = true
             }
             Menu("Merge Into") {
-                ForEach(transcript.speakers.filter { $0.id != stat.speaker.id }) { other in
-                    Button(other.name) {
-                        store.update(transcript.id) { $0.mergeSpeaker(stat.speaker.id, into: other.id) }
-                    }
+                ForEach(others) { other in
+                    Button(other.name) { remove(reassigningTo: other.id) }
                 }
             }
+            .disabled(!canRemove)
+            Divider()
+            removeControl
         }
+    }
+
+    /// An empty speaker (e.g. one just added with +) is removed outright. A speaker with lines
+    /// can only be removed by choosing who takes over those lines, so nothing is ever lost.
+    @ViewBuilder
+    private var removeControl: some View {
+        if lines == 0 {
+            Button("Remove Speaker", role: .destructive) { remove(reassigningTo: nil) }
+                .disabled(!canRemove)
+                .help(canRemove ? "This speaker has no lines" : "A transcript needs at least one speaker")
+        } else {
+            Menu("Remove, Moving \(lines) Line\(lines == 1 ? "" : "s") To") {
+                ForEach(others) { other in
+                    Button(other.name) { remove(reassigningTo: other.id) }
+                }
+            }
+            .disabled(!canRemove)
+            .fixedSize()
+        }
+    }
+
+    private func remove(reassigningTo target: String?) {
+        editing = false
+        store.update(transcript.id) { _ = $0.removeSpeaker(stat.speaker.id, reassigningTo: target) }
     }
 
     private func commit() {

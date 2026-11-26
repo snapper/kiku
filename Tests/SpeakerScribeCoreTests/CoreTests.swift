@@ -83,6 +83,31 @@ final class TranscriptTests: XCTestCase {
         XCTAssertNil(t.sectionNotes, "editing speakers must invalidate LLM caches")
     }
 
+    func testRemoveAddedEmptySpeaker() {
+        var t = Self.sample()
+        let key = t.addSpeaker()
+        XCTAssertEqual(t.speakers.count, 3)
+        XCTAssertTrue(t.removeSpeaker(key))
+        XCTAssertEqual(t.speakers.map(\.id), ["spk1", "spk2"])
+        XCTAssertEqual(t.utterances.count, 3, "removing an empty speaker must not touch lines")
+    }
+
+    func testRemoveSpeakerWithLinesNeedsTarget() {
+        var t = Self.sample()
+        XCTAssertFalse(t.removeSpeaker("spk2"), "lines would be orphaned")
+        XCTAssertEqual(t.speakers.count, 2)
+        XCTAssertTrue(t.removeSpeaker("spk2", reassigningTo: "spk1"))
+        XCTAssertEqual(t.speakers.map(\.id), ["spk1"])
+        XCTAssertTrue(t.utterances.allSatisfy { $0.speakerKey == "spk1" })
+    }
+
+    func testCannotRemoveLastSpeaker() {
+        var t = Self.sample()
+        t.mergeSpeaker("spk2", into: "spk1")
+        XCTAssertFalse(t.removeSpeaker("spk1"))
+        XCTAssertEqual(t.speakers.count, 1)
+    }
+
     func testRenameAndStats() {
         var t = Self.sample()
         t.renameSpeaker("spk2", to: "  Jason ")

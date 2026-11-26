@@ -26,6 +26,26 @@ extension Transcript {
         invalidateChatCaches()
     }
 
+    /// Number of transcript lines attributed to a speaker.
+    public func lineCount(for key: String) -> Int {
+        utterances.reduce(0) { $0 + ($1.speakerKey == key ? 1 : 0) }
+    }
+
+    /// Removes a speaker. A speaker with no lines is simply deleted; a speaker who has lines
+    /// needs `target`, who takes them over (same as merging). The last speaker can't be removed.
+    /// - Returns: whether anything changed.
+    @discardableResult
+    public mutating func removeSpeaker(_ key: String, reassigningTo target: String? = nil) -> Bool {
+        guard speakers.count > 1, speaker(key) != nil else { return false }
+        if lineCount(for: key) > 0 {
+            guard let target, target != key, speaker(target) != nil else { return false }
+            mergeSpeaker(key, into: target)
+        } else {
+            speakers.removeAll { $0.id == key }
+        }
+        return true
+    }
+
     /// Adds a new, empty speaker (e.g. to split someone out by reassigning lines to them).
     @discardableResult
     public mutating func addSpeaker() -> String {
