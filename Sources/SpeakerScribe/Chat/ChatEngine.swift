@@ -1,9 +1,12 @@
 import Foundation
+import SpeakerScribeCore
 
 #if canImport(FoundationModels)
 import FoundationModels
-import SpeakerScribeCore
 #endif
+
+// Note: Apple's FoundationModels framework has its own `Transcript` type (a model session's
+// history), so this file always spells ours out as `SpeakerScribeCore.Transcript`.
 
 enum ChatAvailability: Equatable {
     case available
@@ -41,10 +44,10 @@ final class ChatEngine {
     private let sectionChars = 5_000
 
     /// Transcripts with any newly computed caches (section notes / summaries) filled in.
-    private(set) var transcripts: [Transcript]
+    private(set) var transcripts: [SpeakerScribeCore.Transcript]
     private let status: @MainActor (String) -> Void
 
-    init(transcripts: [Transcript], status: @escaping @MainActor (String) -> Void) {
+    init(transcripts: [SpeakerScribeCore.Transcript], status: @escaping @MainActor (String) -> Void) {
         self.transcripts = transcripts
         self.status = status
     }
@@ -183,7 +186,7 @@ final class ChatEngine {
 
     // MARK: - Helpers
 
-    private func header(_ t: Transcript) -> String {
+    private func header(_ t: SpeakerScribeCore.Transcript) -> String {
         let df = DateFormatter()
         df.dateStyle = .medium
         df.timeStyle = .short
