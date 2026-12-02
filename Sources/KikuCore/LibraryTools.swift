@@ -145,6 +145,16 @@ public struct LibraryTools {
         return result
     }
 
+    /// Analytics and coaching for one recording, as Markdown (see `InsightsReport`).
+    public func insightsReport(_ ref: String, myName: String?, toneScorer: ((String) -> Double?)? = nil) throws -> String {
+        let t = try resolveRecording(ref)
+        let folder = library.folder(t.folderID)
+        let insights = InsightsEngine.analyze(
+            t, sessionType: t.effectiveSessionType(folder: folder), meKey: t.resolvedMeKey(myName: myName),
+            corpus: library.transcripts, toneScorer: toneScorer)
+        return InsightsReport.markdown(t, insights)
+    }
+
     public func search(_ query: String, folder: String?, limit: Int) throws -> String {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { throw LibraryToolError.invalidArgument("query must not be empty") }

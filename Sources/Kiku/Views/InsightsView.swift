@@ -1,0 +1,467 @@
+import Charts
+import KikuCore
+import SwiftUI
+
+/// The Insights tab of a recording: stats, coaching, charts and hot topics.
+struct InsightsView: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    let sessionType: SessionType
+    let meKey: String?
+    @ObservedObject var player: AudioPlayer
+    /// Switch to the transcript and search for a phrase.
+    let onFind: (String) -> Void
+
+    @State private var insights: SessionInsights?
+
+    /// Recompute when anything the analysis depends on changes.
+    private var analysisKey: String {
+        let speakers = transcript.speakers.map { "\($0.id)=\($0.name)" }.joined(separator: ",")
+        return "\(transcript.id)|\(transcript.utterances.count)|\(speakers)|\(sessionType.rawValue)|\(meKey ?? "")"
+    }
+
+    var body: some View {
+        Group {
+            if let insights {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        StatTiles(insights: insights)
+                        CoachingCard(transcript: transcript, insights: insights, player: player)
+                        Card(title: "Talk time") {
+                            TalkTimeChart(transcript: transcript, insights: insights)
+                        }
+                        Card(title: "Who spoke when", subtitle: "Hover to see who was speaking; click to play from there.") {
+                            TimelineChart(transcript: transcript, insights: insights, player: player)
+                        }
+                        Card(title: "Tone over time",
+                             subtitle: "Estimated from the wording by Apple's on-device sentiment model. A rough signal, not a verdict.") {
+                            ToneChart(insights: insights)
+                        }
+                        Card(title: "Hot topics", subtitle: "Phrases that came up most, weighted towards ones that are distinctive for this session.") {
+                            TopicsList(transcript: transcript, insights: insights, player: player, onFind: onFind)
+                        }
+                        Card(title: "Speakers") {
+                            SpeakerTable(transcript: transcript, insights: insights)
+                        }
+                    }
+                    .padding(16)
+                }
+            } else {
+                ProgressView("Analysing…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: analysisKey) {
+            let t = transcript, type = sessionType, me = meKey, corpus = store.transcripts
+            insights = await Task.detached(priority: .userInitiated) {
+                InsightsEngine.analyze(t, sessionType: type, meKey: me, corpus: corpus)
+            }.value
+        }
+    }
+}
+
+// MARK: - Shared pieces
+
+/// Names and colours for charts, in the transcript's speaker order.
+private struct SpeakerScale {
+    let names: [String]
+    let colors: [Color]
+    private let nameForKey: [String: String]
+
+    init(_ t: Transcript, meKey: String?) {
+        var seen: [String: Int] = [:]
+        var names: [String] = [], map: [String: String] = [:]
+        for s in t.speakers {
+            var name = s.name + (s.id == meKey ? " (you)" : "")
+            if let n = seen[name] { seen[name] = n + 1; name += " (\(n + 1))" } else { seen[name] = 1 }
+            names.append(name)
+            map[s.id] = name
+        }
+        self.names = names
+        self.colors = t.speakers.map { SpeakerPalette.color($0.colorIndex) }
+        self.nameForKey = map
+    }
+
+    func name(_ key: String) -> String { nameForKey[key] ?? key }
+}
+
+private struct Card<Content: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08)))
+    }
+}
+
+private func percent(_ x: Double) -> String { "\(Int((x * 100).rounded()))%" }
+
+// MARK: - Stat tiles
+
+private struct StatTiles: View {
+    let insights: SessionInsights
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 12) {
+            tile(TimeFormat.duration(insights.duration), "Duration")
+            tile(percent(insights.duration > 0 ? insights.speechTime / insights.duration : 0), "Time spent talking")
+            if let balance = insights.balance {
+                tile("\(Int((balance * 100).rounded()))/100", "Balance (100 = even)")
+            }
+            tile("\(insights.questions)", "Questions asked")
+            tile("\(insights.interruptions)", "Interruptions")
+            tile(String(format: "%.1f", insights.turnsPerMinute), "Speaker changes / min")
+        }
+    }
+
+    private func tile(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.title2.weight(.semibold))
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Coaching
+
+private struct CoachingCard: View {
+    let transcript: Transcript
+    let insights: SessionInsights
+    @ObservedObject var player: AudioPlayer
+
+    private var heading: String {
+        let type = insights.sessionType.label
+        guard let key = insights.focusKeys.first, let name = transcript.speaker(key)?.name else {
+            return "Coaching · \(type)"
+        }
+        return key == insights.meKey ? "Coaching for you (\(name)) · \(type)" : "Coaching for \(name) · \(type)"
+    }
+
+    var body: some View {
+        Card(title: heading, subtitle: insights.sessionType.summary) {
+            if insights.tips.isEmpty {
+                Text("Nothing stood out. Mark which speaker is you, or pick a session type, for personal coaching.")
+                    .foregroundStyle(.secondary)
+            } else {
+                section("What went well", icon: "checkmark.circle.fill", tint: Color(nsColor: NSColor(hex: 0x0AAC23)), kind: .strength)
+                section("To work on", icon: "arrow.up.right.circle.fill", tint: .orange, kind: .improve)
+                section("Worth noting", icon: "info.circle.fill", tint: .secondary, kind: .note)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, icon: String, tint: Color, kind: CoachingTip.Kind) -> some View {
+        let tips = insights.tips.filter { $0.kind == kind }
+        if !tips.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(title, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .labelStyle(TintedIconLabelStyle(tint: tint))
+                ForEach(tips) { tip in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(tip.title).fontWeight(.medium)
+                            if let at = tip.at {
+                                Button("at \(TimeFormat.clock(at))") { player.play(from: at) }
+                                    .buttonStyle(.link)
+                                    .font(.callout.monospacedDigit())
+                                    .help("Play from here")
+                            }
+                        }
+                        Text(tip.detail)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, 26)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+private struct TintedIconLabelStyle: LabelStyle {
+    let tint: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.foregroundStyle(tint)
+            configuration.title
+        }
+    }
+}
+
+// MARK: - Charts
+
+private struct TalkTimeChart: View {
+    let transcript: Transcript
+    let insights: SessionInsights
+
+    var body: some View {
+        let scale = SpeakerScale(transcript, meKey: insights.meKey)
+        let rows = insights.speakers.filter { $0.talkTime > 0 }
+        Chart(rows) { s in
+            BarMark(
+                x: .value("Minutes", s.talkTime / 60),
+                y: .value("Speaker", scale.name(s.id)),
+                height: .fixed(16)
+            )
+            .foregroundStyle(by: .value("Speaker", scale.name(s.id)))
+            .cornerRadius(4)
+            .annotation(position: .trailing, spacing: 6) {
+                Text("\(percent(s.share)) · \(TimeFormat.duration(s.talkTime))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .chartForegroundStyleScale(domain: scale.names, range: scale.colors)
+        .chartLegend(.hidden)  // speaker names on the axis identify each bar
+        .chartYScale(domain: rows.map { scale.name($0.id) })
+        .chartXAxisLabel("Minutes")
+        .chartXAxis { AxisMarks { _ in AxisGridLine(); AxisValueLabel() } }
+        .frame(height: CGFloat(max(rows.count, 1)) * 32 + 36)
+        .accessibilityLabel("Talk time by speaker")
+    }
+}
+
+private struct TimelineChart: View {
+    let transcript: Transcript
+    let insights: SessionInsights
+    @ObservedObject var player: AudioPlayer
+    @State private var hoverMinute: Double?
+
+    var body: some View {
+        let scale = SpeakerScale(transcript, meKey: insights.meKey)
+        let order = insights.speakers.filter { $0.talkTime > 0 }.map { scale.name($0.id) }
+        Chart {
+            ForEach(insights.timeline) { seg in
+                RectangleMark(
+                    xStart: .value("Start", seg.start / 60),
+                    xEnd: .value("End", max(seg.end, seg.start + 1) / 60),
+                    y: .value("Speaker", scale.name(seg.speakerKey)),
+                    height: .ratio(0.6)
+                )
+                .foregroundStyle(by: .value("Speaker", scale.name(seg.speakerKey)))
+                .cornerRadius(2)
+            }
+            if let m = hoverMinute {
+                RuleMark(x: .value("Time", m))
+                    .foregroundStyle(Color.primary.opacity(0.5))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        Text(hoverLabel(m, scale: scale))
+                            .font(.caption.monospacedDigit())
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                    }
+            }
+        }
+        .chartForegroundStyleScale(domain: scale.names, range: scale.colors)
+        .chartLegend(.hidden)
+        .chartYScale(domain: order)
+        .chartXScale(domain: 0...max(insights.duration / 60, 0.1))
+        .chartXAxisLabel("Minutes")
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                if let plot = proxy.plotFrame {
+                    let frame = geo[plot]
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let p):
+                                hoverMinute = proxy.value(atX: p.x - frame.origin.x, as: Double.self)
+                                    .map { min(max($0, 0), insights.duration / 60) }
+                            case .ended:
+                                hoverMinute = nil
+                            }
+                        }
+                        .onTapGesture { location in
+                            if let m = proxy.value(atX: location.x - frame.origin.x, as: Double.self) {
+                                player.play(from: max(0, m * 60))
+                            }
+                        }
+                }
+            }
+        }
+        .frame(height: CGFloat(max(order.count, 1)) * 30 + 44)
+        .accessibilityLabel("Timeline of who spoke when")
+    }
+
+    private func hoverLabel(_ minute: Double, scale: SpeakerScale) -> String {
+        let t = minute * 60
+        let who = insights.timeline.first { t >= $0.start && t <= $0.end }.map { scale.name($0.speakerKey) } ?? "silence"
+        return "\(TimeFormat.clock(t)) · \(who)"
+    }
+}
+
+private struct ToneChart: View {
+    let insights: SessionInsights
+    @State private var hoverMinute: Double?
+
+    var body: some View {
+        if insights.tone.isEmpty {
+            Text("Not enough speech to estimate tone.").foregroundStyle(.secondary)
+        } else {
+            Chart {
+                RuleMark(y: .value("Neutral", 0))
+                    .foregroundStyle(Color.secondary.opacity(0.6))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                ForEach(insights.tone) { p in
+                    LineMark(x: .value("Minute", p.time / 60), y: .value("Tone", p.value))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+                        .foregroundStyle(Color.primary)
+                    PointMark(x: .value("Minute", p.time / 60), y: .value("Tone", p.value))
+                        .symbolSize(64)
+                        .foregroundStyle(Color.primary)
+                }
+                if let m = hoverMinute, let p = nearest(m) {
+                    RuleMark(x: .value("Minute", p.time / 60))
+                        .foregroundStyle(Color.primary.opacity(0.4))
+                        .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            Text("\(TimeFormat.clock(p.start))–\(TimeFormat.clock(p.end)) · \(toneWord(p.value)) (\(String(format: "%+.2f", p.value)))")
+                                .font(.caption.monospacedDigit())
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                }
+            }
+            .chartYScale(domain: -1...1)
+            .chartYAxis {
+                AxisMarks(values: [-1.0, 0.0, 1.0]) { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) { Text(v > 0 ? "Positive" : (v < 0 ? "Negative" : "Neutral")) }
+                    }
+                }
+            }
+            .chartXScale(domain: 0...max(insights.duration / 60, 0.1))
+            .chartXAxisLabel("Minutes")
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    if let plot = proxy.plotFrame {
+                        let frame = geo[plot]
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let p): hoverMinute = proxy.value(atX: p.x - frame.origin.x, as: Double.self)
+                                case .ended: hoverMinute = nil
+                                }
+                            }
+                    }
+                }
+            }
+            .frame(height: 180)
+            .accessibilityLabel("Tone over time")
+            .accessibilityValue("Overall \(toneWord(insights.overallTone ?? 0))")
+        }
+    }
+
+    private func nearest(_ minute: Double) -> TonePoint? {
+        insights.tone.min { abs($0.time / 60 - minute) < abs($1.time / 60 - minute) }
+    }
+
+    private func toneWord(_ v: Double) -> String { v > 0.15 ? "positive" : (v < -0.15 ? "negative" : "neutral") }
+}
+
+// MARK: - Topics and table
+
+private struct TopicsList: View {
+    let transcript: Transcript
+    let insights: SessionInsights
+    @ObservedObject var player: AudioPlayer
+    let onFind: (String) -> Void
+
+    var body: some View {
+        if insights.topics.isEmpty {
+            Text("No phrase came up often enough to call it a topic.").foregroundStyle(.secondary)
+        } else {
+            let top = Double(insights.topics.map(\.mentions).max() ?? 1)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(insights.topics) { topic in
+                    HStack(spacing: 12) {
+                        Button(topic.phrase) { onFind(topic.phrase) }
+                            .buttonStyle(.link)
+                            .fontWeight(.medium)
+                            .help("Find in transcript")
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.75))
+                                .frame(width: max(4, geo.size.width * Double(topic.mentions) / top), height: 6)
+                                .frame(maxHeight: .infinity, alignment: .center)
+                        }
+                        .frame(height: 12)
+                        .accessibilityHidden(true)
+                        Text("\(topic.mentions)×")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
+                        Button("first at \(TimeFormat.clock(topic.firstMention))") { player.play(from: topic.firstMention) }
+                            .buttonStyle(.link)
+                            .font(.caption.monospacedDigit())
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("\(topic.phrase), \(topic.mentions) mentions")
+                }
+            }
+        }
+    }
+}
+
+private struct SpeakerTable: View {
+    let transcript: Transcript
+    let insights: SessionInsights
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
+                GridRow {
+                    ForEach(["Speaker", "Share", "Turns", "Longest", "Pace", "Questions", "Fillers", "Interrupts", "Tone"], id: \.self) {
+                        Text($0).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(insights.speakers) { s in
+                    GridRow {
+                        HStack(spacing: 6) {
+                            Circle().fill(SpeakerPalette.color(s.speaker.colorIndex)).frame(width: 8, height: 8)
+                            Text(s.speaker.name + (s.id == insights.meKey ? " (you)" : "")).lineLimit(1)
+                        }
+                        Text(percent(s.share))
+                        Text("\(s.turns)")
+                        Text(s.longestTurn.map { TimeFormat.duration($0.duration) } ?? "–")
+                        Text(s.wordsPerMinute.map { "\(Int($0)) wpm" } ?? "–")
+                        Text("\(s.questions)")
+                        Text(String(format: "%.1f/100w", s.fillersPer100Words))
+                        Text("\(s.interruptionsMade) / \(s.interruptionsReceived)")
+                            .help("Cut in on others / was cut in on")
+                        Text(s.tone.map { String(format: "%+.2f", $0) } ?? "–")
+                    }
+                    .font(.callout.monospacedDigit())
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+}

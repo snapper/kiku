@@ -327,6 +327,21 @@ struct FolderView: View {
                         }
                         Text("\(recordings.count) recording\(recordings.count == 1 ? "" : "s") · \(TimeFormat.duration(recordings.reduce(0) { $0 + $1.duration })) total")
                             .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Picker("Session type", selection: Binding(
+                                get: { folder.sessionType ?? .general },
+                                set: { newValue in store.updateFolder(folderID) { $0.sessionType = newValue } }
+                            )) {
+                                ForEach(SessionType.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.menu)
+                            .fixedSize()
+                            .help("Default for recordings in this folder; each recording can override it")
+                        }
+                        .padding(.top, 6)
+                        Text((folder.sessionType ?? .general).summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(16)
                     Divider()

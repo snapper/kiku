@@ -54,4 +54,11 @@ final class LibraryToolsTests: XCTestCase {
         XCTAssertTrue(result.contains("budget"))
         XCTAssertThrowsError(try LibraryTools(library: lib).search("  ", folder: nil, limit: 1))
     }
+
+    func testInsightsReport() throws {
+        let (lib, _, a, _) = makeLibrary()
+        let md = try LibraryTools(library: lib).insightsReport(a.id.uuidString, myName: "Dana", toneScorer: { _ in 0 })
+        XCTAssertTrue(md.hasPrefix("# Insights: ACME kickoff"))
+        XCTAssertTrue(md.contains("you: Dana"))
+    }
 }

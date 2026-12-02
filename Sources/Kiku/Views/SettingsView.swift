@@ -58,6 +58,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("You") {
+                TextField("Your name", text: $model.myName, prompt: Text("e.g. Jason"))
+                Text("kiku recognises you as the speaker with this name, for personal coaching in Insights. You can also mark a speaker with “This is me”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section("Speakers") {
                 Picker("Number of speakers", selection: $model.speakerCount) {
                     Text("Detect automatically").tag(0)

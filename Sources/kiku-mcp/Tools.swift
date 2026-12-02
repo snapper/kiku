@@ -56,6 +56,11 @@ struct Tools {
             ],
             required: ["recording"]),
         tool(
+            "get_insights", "Get session insights",
+            "Analytics and coaching for one recording: talk time and balance, pace, questions, interruptions, filler words, tone over time, hot topics, and rule-based coaching for the session type (e.g. workshop, client call). Counts come from the transcript; tone is estimated on-device.",
+            properties: ["recording": prop("string", "Recording id (preferred) or title.")],
+            required: ["recording"]),
+        tool(
             "get_recording_info", "Get recording info",
             "Metadata for one recording: date, duration, folder, source file, per-speaker talk time, and any summary/notes already generated in the app.",
             properties: ["recording": prop("string", "Recording id (preferred) or title.")],
@@ -79,6 +84,10 @@ struct Tools {
                 offset: int(a["offset"]) ?? 0,
                 maxChars: int(a["max_chars"]) ?? 40_000
             )
+        case "get_insights":
+            // The app's "Your name" setting, so "you" is recognised the same way as in the app.
+            let myName = UserDefaults(suiteName: "com.tincrane.kiku")?.string(forKey: "myName")
+            return try tools.insightsReport(try required(a, "recording"), myName: myName)
         case "get_recording_info":
             return try tools.recordingInfo(try required(a, "recording"))
         default:

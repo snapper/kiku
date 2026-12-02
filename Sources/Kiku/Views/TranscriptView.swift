@@ -2,9 +2,30 @@ import AppKit
 import SwiftUI
 import KikuCore
 
+/// Speaker identity colours: a validated categorical palette (colour-blind-safe adjacent pairs,
+/// checked against light and dark surfaces), always assigned in this fixed order, never cycled.
+/// Speakers past the eighth get a neutral colour and are identified by name.
 enum SpeakerPalette {
-    static let colors: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .red, .indigo, .brown, .mint, .cyan, .yellow]
-    static func color(_ index: Int) -> Color { colors[((index % colors.count) + colors.count) % colors.count] }
+    private static let light: [UInt32] = [0x257DE0, 0xF47230, 0x00B894, 0xF2A600, 0xEE7FAC, 0x008A17, 0x6A4CE2, 0xEC4647]
+    private static let dark: [UInt32] = [0x338CED, 0xE76624, 0x00A888, 0xD28E05, 0xE24D8B, 0x0AAC23, 0x9887EF, 0xEB6263]
+
+    static var count: Int { light.count }
+
+    static func color(_ index: Int) -> Color {
+        guard index >= 0, index < light.count else { return Color(nsColor: .systemGray) }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(hex: isDark ? dark[index] : light[index])
+        })
+    }
+}
+
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
 }
 
 struct TranscriptView: View {
@@ -15,14 +36,32 @@ struct TranscriptView: View {
 
     @State private var showChat = true
     @State private var searchText = ""
+    @State private var mode: Mode = .transcript
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case transcript = "Transcript", insights = "Insights"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         if let transcript = store.transcript(transcriptID) {
+            let sessionType = transcript.effectiveSessionType(folder: transcript.folderID.flatMap { store.folder($0) })
+            let meKey = transcript.resolvedMeKey(myName: model.myName)
             HSplitView {
                 VStack(spacing: 0) {
-                    TranscriptHeader(transcript: transcript, player: player)
+                    TranscriptHeader(transcript: transcript, player: player, sessionType: sessionType, meKey: meKey)
                     Divider()
-                    UtteranceList(transcript: transcript, player: player, searchText: searchText)
+                    switch mode {
+                    case .transcript:
+                        UtteranceList(transcript: transcript, player: player, searchText: searchText)
+                    case .insights:
+                        InsightsView(
+                            transcript: transcript, sessionType: sessionType, meKey: meKey, player: player,
+                            onFind: { phrase in
+                                searchText = phrase
+                                mode = .transcript
+                            })
+                    }
                 }
                 .frame(minWidth: 340)
 
@@ -34,6 +73,14 @@ struct TranscriptView: View {
             .navigationTitle(transcript.title)
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search transcript")
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("View", selection: $mode) {
+                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .help("Switch between the transcript and its insights")
+                }
                 ToolbarItemGroup {
                     Menu {
                         MoveToMenu(transcriptIDs: [transcript.id], current: transcript.folderID)
@@ -53,6 +100,9 @@ struct TranscriptView: View {
                         Divider()
                         ForEach(ExportFormat.allCases) { format in
                             Button("Export \(format.label)…") { export(transcript, as: format) }
+                        }
+                        Button("Export Insights Report (.md)…") {
+                            exportInsights(transcript, sessionType: sessionType, meKey: meKey)
                         }
                     } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -85,6 +135,25 @@ struct TranscriptView: View {
         }
     }
 
+    private func exportInsights(_ t: Transcript, sessionType: SessionType, meKey: String?) {
+        let corpus = store.transcripts
+        Task {
+            let insights = await Task.detached(priority: .userInitiated) {
+                InsightsEngine.analyze(t, sessionType: sessionType, meKey: meKey, corpus: corpus)
+            }.value
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "\(t.title) insights.md"
+            panel.allowedContentTypes = [ExportFormat.markdown.contentType]
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do {
+                try Data(InsightsReport.markdown(t, insights).utf8).write(to: url, options: .atomic)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
     private func export(_ t: Transcript, as format: ExportFormat) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(t.title).\(format.fileExtension)"
@@ -105,12 +174,15 @@ struct TranscriptHeader: View {
     @EnvironmentObject private var store: TranscriptStore
     let transcript: Transcript
     @ObservedObject var player: AudioPlayer
+    let sessionType: SessionType
+    let meKey: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(transcript.title).font(.title2.weight(.semibold)).lineLimit(1)
                 Spacer()
+                SessionTypeMenu(transcript: transcript, effective: sessionType)
                 Text("\(TimeFormat.duration(transcript.duration)) · \(transcript.modelName)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -142,7 +214,7 @@ struct TranscriptHeader: View {
             // Speaker chips (click to rename / merge)
             FlowLayout(spacing: 8) {
                 ForEach(transcript.speakerStats) { item in
-                    SpeakerChip(transcript: transcript, speakerStat: item)
+                    SpeakerChip(transcript: transcript, speakerStat: item, isMe: item.speaker.id == meKey)
                 }
                 Button {
                     store.update(transcript.id) { _ = $0.addSpeaker() }
@@ -161,8 +233,10 @@ struct TranscriptHeader: View {
 
 struct SpeakerChip: View {
     @EnvironmentObject private var store: TranscriptStore
+    @EnvironmentObject private var model: AppModel
     let transcript: Transcript
     let speakerStat: Transcript.SpeakerStat
+    let isMe: Bool
     @State private var editing = false
     @State private var draft = ""
 
@@ -175,7 +249,29 @@ struct SpeakerChip: View {
     private var accessibilityDescription: String {
         let name = speakerStat.speaker.name
         let time = TimeFormat.spoken(speakerStat.talkTime)
-        return "\(name), \(sharePercent) percent of talk time, \(time)"
+        return "\(name)\(isMe ? " (you)" : ""), \(sharePercent) percent of talk time, \(time)"
+    }
+
+    /// Mark or unmark this speaker as the app's user. Marking also fills in your name: the
+    /// speaker gets your saved name if they still have a default one, and a real name you've
+    /// given them becomes your saved name if you haven't set one.
+    private func toggleMe() {
+        let key = speakerStat.speaker.id
+        let currentName = speakerStat.speaker.name
+        let myName = model.myName.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.update(transcript.id) { t in
+            if isMe {
+                t.meSpeakerKey = nil
+            } else {
+                t.meSpeakerKey = key
+                if !myName.isEmpty, Vocabulary.isDefaultSpeakerName(currentName) {
+                    t.renameSpeaker(key, to: myName)
+                }
+            }
+        }
+        if !isMe, myName.isEmpty, !Vocabulary.isDefaultSpeakerName(currentName) {
+            model.myName = currentName
+        }
     }
 
     var body: some View {
@@ -186,6 +282,12 @@ struct SpeakerChip: View {
             HStack(spacing: 6) {
                 Circle().fill(SpeakerPalette.color(speakerStat.speaker.colorIndex)).frame(width: 9, height: 9)
                 Text(speakerStat.speaker.name).fontWeight(.medium)
+                if isMe {
+                    Text("you")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.accentColor.opacity(0.18), in: Capsule())
+                }
                 Text("\(Int((speakerStat.share * 100).rounded()))%").foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
@@ -203,6 +305,7 @@ struct SpeakerChip: View {
         .accessibilityAction(named: "Remove") {
             if lines == 0 { remove(reassigningTo: nil) }
         }
+        .accessibilityAction(named: isMe ? "This is not me" : "This is me") { toggleMe() }
         .popover(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Rename speaker").font(.headline)
@@ -210,6 +313,8 @@ struct SpeakerChip: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 240)
                     .onSubmit(commit)
+                Toggle("This is me", isOn: Binding(get: { isMe }, set: { _ in toggleMe() }))
+                    .help("Personal coaching in Insights is based on this speaker")
                 HStack {
                     removeControl
                     Spacer()
@@ -224,6 +329,7 @@ struct SpeakerChip: View {
                 draft = speakerStat.speaker.name
                 editing = true
             }
+            Button(isMe ? "This Is Not Me" : "This Is Me") { toggleMe() }
             Menu("Merge Into") {
                 ForEach(others) { other in
                     Button(other.name) { remove(reassigningTo: other.id) }
@@ -367,9 +473,10 @@ struct UtteranceRow: View {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
+                    Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
                     Text(speaker?.name ?? utterance.speakerKey)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(color)
+                        .foregroundStyle(.primary)
                     Button(action: onPlay) {
                         Text(TimeFormat.clock(utterance.start)).font(.caption.monospacedDigit())
                     }
@@ -459,5 +566,42 @@ struct VocabularyBadge: View {
             .padding()
             .frame(minWidth: 240, alignment: .leading)
         }
+    }
+}
+
+
+/// Header control showing the session type in effect, with the folder default noted.
+struct SessionTypeMenu: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    let effective: SessionType
+
+    private var folder: Folder? { transcript.folderID.flatMap { store.folder($0) } }
+
+    var body: some View {
+        Menu {
+            ForEach(SessionType.allCases) { type in
+                Button {
+                    store.update(transcript.id) { $0.sessionType = type }
+                } label: {
+                    if transcript.sessionType == type { Label(type.label, systemImage: "checkmark") } else { Text(type.label) }
+                }
+            }
+            Divider()
+            Button {
+                store.update(transcript.id) { $0.sessionType = nil }
+            } label: {
+                let inherited = folder?.sessionType ?? .general
+                let text = folder != nil ? "Use Folder Default (\(inherited.label))" : "Use Default (General)"
+                if transcript.sessionType == nil { Label(text, systemImage: "checkmark") } else { Text(text) }
+            }
+        } label: {
+            Label(effective.label, systemImage: "rectangle.3.group.bubble")
+                .font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Session type: decides who gets coached in Insights and which benchmarks apply")
+        .accessibilityLabel("Session type, \(effective.label)")
     }
 }

@@ -70,16 +70,22 @@ public struct Folder: Codable, Identifiable, Hashable, Sendable {
     public var chat: [ChatMessage]
     /// Custom vocabulary for recordings in this folder (one term per line, see `Vocabulary.parse`).
     public var vocabulary: String
+    /// Default session type for recordings in this folder (nil = General).
+    public var sessionType: SessionType?
 
-    public init(id: UUID = UUID(), name: String, createdAt: Date = Date(), chat: [ChatMessage] = [], vocabulary: String = "") {
+    public init(
+        id: UUID = UUID(), name: String, createdAt: Date = Date(), chat: [ChatMessage] = [],
+        vocabulary: String = "", sessionType: SessionType? = nil
+    ) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.chat = chat
         self.vocabulary = vocabulary
+        self.sessionType = sessionType
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, createdAt, chat, vocabulary }
+    private enum CodingKeys: String, CodingKey { case id, name, createdAt, chat, vocabulary, sessionType }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -88,6 +94,8 @@ public struct Folder: Codable, Identifiable, Hashable, Sendable {
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         chat = try c.decodeIfPresent([ChatMessage].self, forKey: .chat) ?? []
         vocabulary = try c.decodeIfPresent(String.self, forKey: .vocabulary) ?? ""
+        // An unknown value (e.g. from a newer version) falls back to nil instead of failing.
+        sessionType = (try? c.decodeIfPresent(SessionType.self, forKey: .sessionType)) ?? nil
     }
 }
 
@@ -110,6 +118,10 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     public var summary: String?
     /// Corrections made by custom vocabulary, e.g. "tin crane → Tincrane".
     public var vocabularyCorrections: [String]?
+    /// Overrides the folder's session type (nil = use the folder's, else General).
+    public var sessionType: SessionType?
+    /// The speaker who is the app's user ("This is me").
+    public var meSpeakerKey: String?
 
     public init(
         id: UUID = UUID(),
@@ -124,7 +136,9 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         chat: [ChatMessage] = [],
         sectionNotes: [String]? = nil,
         summary: String? = nil,
-        vocabularyCorrections: [String]? = nil
+        vocabularyCorrections: [String]? = nil,
+        sessionType: SessionType? = nil,
+        meSpeakerKey: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -139,11 +153,13 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         self.sectionNotes = sectionNotes
         self.summary = summary
         self.vocabularyCorrections = vocabularyCorrections
+        self.sessionType = sessionType
+        self.meSpeakerKey = meSpeakerKey
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, sourcePath, createdAt, duration, modelName, speakers, utterances
-        case folderID, chat, sectionNotes, summary, vocabularyCorrections
+        case folderID, chat, sectionNotes, summary, vocabularyCorrections, sessionType, meSpeakerKey
     }
 
     /// Tolerant decoding so files written by older versions keep loading.
@@ -162,6 +178,20 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         sectionNotes = try c.decodeIfPresent([String].self, forKey: .sectionNotes)
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
         vocabularyCorrections = try c.decodeIfPresent([String].self, forKey: .vocabularyCorrections)
+        sessionType = (try? c.decodeIfPresent(SessionType.self, forKey: .sessionType)) ?? nil
+        meSpeakerKey = try c.decodeIfPresent(String.self, forKey: .meSpeakerKey)
+    }
+
+    /// The session type in effect: the recording's own, else its folder's, else General.
+    public func effectiveSessionType(folder: Folder?) -> SessionType {
+        sessionType ?? folder?.sessionType ?? .general
+    }
+
+    /// Which speaker is you: the one marked "This is me", else one named `myName`.
+    public func resolvedMeKey(myName: String?) -> String? {
+        if let meSpeakerKey, speaker(meSpeakerKey) != nil { return meSpeakerKey }
+        guard let name = myName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return speakers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.id
     }
 
     public var sourceURL: URL { URL(fileURLWithPath: sourcePath) }

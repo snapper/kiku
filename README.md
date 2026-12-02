@@ -55,6 +55,37 @@ Apple's on-device model has a context window of about 4K tokens, so `ChatEngine`
    - It answers from the notes.
    - The notes are cached with the transcript, so later broad questions are instant. Renaming or merging speakers clears the cache.
 
+## Insights and coaching
+
+Every recording has an **Insights** tab next to the transcript (use the switch in the toolbar). Everything is computed on your Mac.
+
+- **At a glance:** duration, share of time spent talking, how evenly talk time was shared (0–100), questions, interruptions and speaker changes per minute.
+- **Coaching:** what went well, what to work on, and what's worth noting. Points cite timestamps you can click to hear the moment. The coaching is rule-based, judged against the session type's benchmarks:
+
+  | Session type | Who's coached | Main benchmarks |
+  |---|---|---|
+  | General | everyone, lightly | pace 120–170 wpm, monologues under 3 min |
+  | Presentation / talk | the presenter (you, or whoever spoke most) | pace 120–160 wpm, filler words, hedging |
+  | Workshop / teaching | you as facilitator | your talk share under 40%, 3+ questions per 10 min, check in every 2 min, even participation |
+  | Coaching / 1:1 | you as coach | your talk share under 35%, 4+ questions per 10 min, monologues under 90 s |
+  | Client / sales call | you | your talk share under 45%, 2+ questions per 10 min |
+  | Team meeting | the group | balance, quiet voices, interruptions |
+
+- **Charts:** talk time by speaker, a timeline of who spoke when (hover to see who was speaking, click to play from that point), and tone over time.
+- **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript.
+- **Speaker table:** share, turns, longest turn, pace, questions, filler words, interruptions and tone for each speaker.
+
+**Setting it up:**
+- **Session type:** set a default per folder in the folder view, and override it for a single recording from the menu in its header.
+- **This is me:** click your speaker and turn on **This is me**. Or set **Settings → You → Your name**, and kiku recognises you as the speaker with that name.
+
+**Limitations:**
+- Counts come from the transcript, and Parakeet sometimes drops "um"/"uh", so filler counts are a lower bound.
+- An interruption means someone starting within 0.3 s of another speaker who hadn't finished their sentence.
+- Tone is Apple's on-device sentiment score of the wording. It's a rough signal, not a reading of how people felt.
+
+Use **Share → Export Insights Report (.md)** to save the whole analysis as Markdown.
+
 ## Accessible transcripts (Markdown copies)
 
 By default kiku keeps a plain-text copy of every transcript in `~/Documents/kiku`. You can change the location, or turn this off, in Settings.
@@ -87,6 +118,7 @@ The app bundle includes `kiku-mcp`, a **read-only** Model Context Protocol serve
 | `list_recordings` | Recordings (newest first), filterable by folder or by a title/speaker substring |
 | `search_transcripts` | The most relevant speaker-attributed passages for a question or topic, in one folder or across all recordings |
 | `get_transcript` | Full `[m:ss] Speaker: text` transcript of one recording. Supports a time window and pagination for long recordings |
+| `get_insights` | Session analytics and coaching for one recording, as described in *Insights and coaching* |
 | `get_recording_info` | Date, duration, folder, source file, talk time per speaker, plus any summary already generated in the app |
 
 **Setup:** open **Settings → MCP server** in the app, which has copy buttons for both of these.

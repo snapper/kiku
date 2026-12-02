@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
     @AppStorage("globalVocabulary") var globalVocabulary: String = ""
     /// Also boost the names you've given speakers anywhere in your library.
     @AppStorage("vocabularyIncludesSpeakerNames") var vocabularyIncludesSpeakerNames = true
+    /// Your name, used to recognise you in recordings ("This is me") for personal coaching.
+    @AppStorage("myName") var myName: String = ""
 
     let store: TranscriptStore
     private let engine = TranscriptionEngine()
@@ -163,6 +165,12 @@ final class AppModel: ObservableObject {
                     transcript.createdAt = old.createdAt
                     transcript.folderID = old.folderID
                     transcript.chat = old.chat
+                    transcript.sessionType = old.sessionType
+                    // Keep "This is me" on whichever new speaker took over that (non-default) name.
+                    if let oldMe = old.meSpeakerKey, let name = old.speaker(oldMe)?.name,
+                       !Vocabulary.isDefaultSpeakerName(name) {
+                        transcript.meSpeakerKey = transcript.speakers.first { $0.name == name }?.id
+                    }
                 }
                 store.upsert(transcript)
                 jobs.removeAll { $0.id == id }

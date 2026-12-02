@@ -15,6 +15,7 @@ extension Transcript {
             utterances[i].speakerKey = target
         }
         speakers.removeAll { $0.id == source }
+        if meSpeakerKey == source { meSpeakerKey = target }
         coalesceAdjacentUtterances()
         invalidateChatCaches()
     }
@@ -42,6 +43,7 @@ extension Transcript {
             mergeSpeaker(key, into: target)
         } else {
             speakers.removeAll { $0.id == key }
+            if meSpeakerKey == key { meSpeakerKey = nil }
         }
         return true
     }
