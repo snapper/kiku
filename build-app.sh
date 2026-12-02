@@ -26,6 +26,15 @@ if (( ${#FOUND[@]} )); then
   exit 1
 fi
 
+# Apple's FoundationModels framework defines its own `Transcript`; in files that import it, ours
+# must be written `KikuCore.Transcript` or the build fails with "ambiguous for type lookup".
+CLASH=$(grep -lE '^import FoundationModels' -r Sources | xargs grep -HnE '(^|[^.[:alnum:]_])Transcript([^[:alnum:]_.]|$)' 2>/dev/null | grep -vE '^\S+:[0-9]+:\s*//' || true)
+if [[ -n "$CLASH" ]]; then
+  echo "Write KikuCore.Transcript (not Transcript) in files that import FoundationModels:" >&2
+  echo "$CLASH" >&2
+  exit 1
+fi
+
 # Guard against the Info.plist and the in-app version drifting apart.
 CODE_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/Kiku/App/AppInfo.swift)"
 PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"

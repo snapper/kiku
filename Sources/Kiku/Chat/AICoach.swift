@@ -5,12 +5,15 @@ import KikuCore
 import FoundationModels
 #endif
 
+// Note: FoundationModels has its own `Transcript` type, so ours is always spelled
+// `KikuCore.Transcript` in this file.
+
 /// AI-written coaching with Apple's on-device model: a personal debrief, and mood labels per
 /// section. Availability is the same as chat (`ChatEngine.availability`).
 enum AICoach {
 
     /// Writes the debrief. Retries with less context if the prompt is too big for the model.
-    static func debrief(for t: Transcript, insights: SessionInsights) async throws -> AIDebrief {
+    static func debrief(for t: KikuCore.Transcript, insights: SessionInsights) async throws -> AIDebrief {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             for budget in [6_000, 3_500] {
@@ -30,7 +33,7 @@ enum AICoach {
 
     /// Labels the mood of each section. `progress(done, total)` is called on the main actor.
     static func moods(
-        for t: Transcript, sessionType: SessionType,
+        for t: KikuCore.Transcript, sessionType: SessionType,
         progress: @escaping @MainActor (Int, Int) -> Void
     ) async throws -> [MoodSection] {
         #if canImport(FoundationModels)
@@ -119,7 +122,7 @@ enum AICoachBackend {
 
     /// Converts model output to the stored form, keeping only quotes that really are in the
     /// transcript and timestamps that parse.
-    static func convert(_ g: GeneratedDebrief, transcript t: Transcript) -> AIDebrief {
+    static func convert(_ g: GeneratedDebrief, transcript t: KikuCore.Transcript) -> AIDebrief {
         func point(_ p: GeneratedPoint) -> AIPoint {
             AIPoint(
                 title: p.title.trimmingCharacters(in: .whitespacesAndNewlines),
