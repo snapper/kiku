@@ -26,6 +26,10 @@ struct InsightsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         StatTiles(insights: insights)
+                        AIDebriefCard(
+                            transcript: transcript, insights: insights,
+                            aiKey: AICoachingPrompt.analysisKey(transcript, sessionType: sessionType, meKey: meKey),
+                            player: player)
                         CoachingCard(transcript: transcript, insights: insights, player: player)
                         Card(title: "Talk time") {
                             TalkTimeChart(transcript: transcript, insights: insights)
@@ -36,6 +40,10 @@ struct InsightsView: View {
                         Card(title: "Tone over time",
                              subtitle: "Estimated from the wording by Apple's on-device sentiment model. A rough signal, not a verdict.") {
                             ToneChart(insights: insights)
+                            MoodList(
+                                transcript: transcript, sessionType: sessionType,
+                                aiKey: AICoachingPrompt.analysisKey(transcript, sessionType: sessionType, meKey: meKey),
+                                player: player)
                         }
                         Card(title: "Hot topics", subtitle: "Phrases that came up most, weighted towards ones that are distinctive for this session.") {
                             TopicsList(transcript: transcript, insights: insights, player: player, onFind: onFind)
@@ -462,6 +470,243 @@ private struct SpeakerTable: View {
                 }
             }
             .padding(.bottom, 6)
+        }
+    }
+}
+
+
+// MARK: - AI coaching (Apple Intelligence, on-device)
+
+private struct AIDebriefCard: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    let insights: SessionInsights
+    let aiKey: String
+    @ObservedObject var player: AudioPlayer
+
+    @State private var running = false
+    @State private var errorText: String?
+    private let availability = ChatEngine.availability
+
+    private var isStale: Bool { transcript.aiDebrief != nil && transcript.aiAnalysisKey != aiKey }
+
+    var body: some View {
+        Card(title: "AI debrief",
+             subtitle: "Written on-device by Apple Intelligence from the numbers and short excerpts of this session. Check it against the recording.") {
+            if case .unavailable(let why) = availability {
+                Label(why, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let debrief = transcript.aiDebrief {
+                debriefBody(debrief)
+                HStack(spacing: 12) {
+                    if isStale {
+                        Label("Out of date: speakers or session type changed", systemImage: "clock.arrow.circlepath")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Written \(debrief.generatedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(isStale ? "Rewrite" : "Rewrite…") { generate() }
+                        .disabled(running)
+                }
+            } else if !running {
+                HStack(spacing: 12) {
+                    Button("Write My Debrief") { generate() }
+                        .buttonStyle(.borderedProminent)
+                    Text("Usually takes 10–30 seconds.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if running {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Writing your debrief…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if let errorText {
+                Label(errorText, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func debriefBody(_ d: AIDebrief) -> some View {
+        Text(d.summary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        pointList("Went well", icon: "checkmark.circle.fill", tint: Color(nsColor: NSColor(hex: 0x0AAC23)), points: d.strengths)
+        pointList("To work on", icon: "arrow.up.right.circle.fill", tint: .orange, points: d.improvements)
+        if !d.tryNext.isEmpty {
+            Label {
+                Text("**Try next time:** \(d.tryNext)").fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pointList(_ title: String, icon: String, tint: Color, points: [AIPoint]) -> some View {
+        if !points.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Label {
+                    Text(title).font(.subheadline.weight(.semibold))
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(tint)
+                }
+                ForEach(Array(points.enumerated()), id: \.offset) { _, p in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(p.title).fontWeight(.medium)
+                            if let at = p.at {
+                                Button("at \(TimeFormat.clock(at))") { player.jump(to: at) }
+                                    .buttonStyle(.link)
+                                    .font(.callout.monospacedDigit())
+                            }
+                        }
+                        Text(p.detail)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let q = p.quote {
+                            Text("“\(q)”")
+                                .font(.callout.italic())
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.leading, 26)
+                    .textSelection(.enabled)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private func generate() {
+        running = true
+        errorText = nil
+        let t = transcript, i = insights, key = aiKey
+        Task { @MainActor in
+            do {
+                let debrief = try await AICoach.debrief(for: t, insights: i)
+                store.update(t.id) {
+                    $0.aiDebrief = debrief
+                    $0.aiAnalysisKey = key
+                }
+                AccessibilityNotification.Announcement("Debrief ready").post()
+            } catch {
+                errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            running = false
+        }
+    }
+}
+
+private struct MoodList: View {
+    @EnvironmentObject private var store: TranscriptStore
+    let transcript: Transcript
+    let sessionType: SessionType
+    let aiKey: String
+    @ObservedObject var player: AudioPlayer
+
+    @State private var progress: (done: Int, total: Int)?
+    @State private var errorText: String?
+    private let availability = ChatEngine.availability
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            HStack {
+                Text("Mood by section").font(.subheadline.weight(.semibold))
+                Spacer()
+                if availability == .available, progress == nil {
+                    Button(transcript.aiMoods == nil ? "Label Moods with AI" : "Relabel") { generate() }
+                        .help("Apple Intelligence reads each section and labels its mood, on-device")
+                }
+            }
+            if let moods = transcript.aiMoods, !moods.isEmpty {
+                if transcript.aiMoodsKey != aiKey {
+                    Text("Out of date: speakers or session type changed since these were labelled.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(moods) { m in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Button("\(TimeFormat.clock(m.start))") { player.jump(to: m.start) }
+                            .buttonStyle(.link)
+                            .font(.callout.monospacedDigit())
+                            .frame(width: 56, alignment: .leading)
+                        Label(m.mood.label, systemImage: symbol(m.mood))
+                            .font(.callout.weight(.medium))
+                            .frame(width: 130, alignment: .leading)
+                        Text(m.note)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else if availability != .available {
+                Text("Mood labels need Apple Intelligence (macOS 26 or later).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if progress == nil {
+                Text("Labels each part of the session (enthusiasm, agreement, confusion, concern, frustration) with a one-line reason.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let progress {
+                HStack(spacing: 8) {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                        .frame(width: 160)
+                    Text("Reading section \(min(progress.done + 1, max(progress.total, 1))) of \(max(progress.total, 1))…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let errorText {
+                Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+            }
+        }
+    }
+
+    private func symbol(_ mood: MoodLabel) -> String {
+        switch mood {
+        case .enthusiasm: return "flame"
+        case .agreement: return "hand.thumbsup"
+        case .neutral: return "minus.circle"
+        case .confusion: return "questionmark.circle"
+        case .concern: return "exclamationmark.triangle"
+        case .frustration: return "bolt"
+        }
+    }
+
+    private func generate() {
+        errorText = nil
+        progress = (0, 0)
+        let t = transcript, type = sessionType, key = aiKey
+        Task { @MainActor in
+            do {
+                let moods = try await AICoach.moods(for: t, sessionType: type) { done, total in
+                    progress = (done, total)
+                }
+                store.update(t.id) {
+                    $0.aiMoods = moods
+                    $0.aiMoodsKey = key
+                }
+            } catch {
+                errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            progress = nil
         }
     }
 }

@@ -102,6 +102,23 @@ Every recording has an **Insights** tab next to the transcript (use the switch i
 - **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript.
 - **Speaker table:** share, turns, longest turn, pace, questions, filler words, interruptions and tone for each speaker.
 
+**AI coaching (Apple Intelligence, on-device):** on macOS 26 or later with Apple Intelligence turned on, two more things are available. Both are cached with the recording and flagged *out of date* if you later change speakers or the session type.
+
+- **AI debrief:** click **Write My Debrief** at the top of Insights for:
+  - a short personal summary of how the session went;
+  - two or three things that went well;
+  - two or three things to work on, each with an example of what to say instead;
+  - one thing to try next time.
+
+  How it stays grounded:
+  - The model only sees the metrics, the observations above, and short transcript excerpts around the key moments, kept within its small context window.
+  - It fills in a fixed structure (Apple's guided generation), so its answers arrive already organised.
+  - Any quote it gives is checked against the transcript, and dropped if it isn't really there.
+  - Timestamps are clickable.
+- **Mood by section:** under the tone chart, **Label Moods with AI** reads each part of the session and labels it *enthusiasm*, *agreement*, *neutral*, *confusion*, *concern* or *frustration*, with a one-line reason. Each label shows an icon and text, so meaning never depends on colour alone.
+
+The Insights report, and the MCP `get_insights` tool, include the debrief and moods once they've been generated.
+
 **Setting it up:**
 - **Session type:** set a default per folder in the folder view, and override it for a single recording from the menu in its header.
 - **This is me:** click your speaker and turn on **This is me**. Or set **Settings → You → Your name**, and kiku recognises you as the speaker with that name.

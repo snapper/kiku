@@ -135,6 +135,14 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     public var sessionType: SessionType?
     /// The speaker who is the app's user ("This is me").
     public var meSpeakerKey: String?
+    /// AI-written debrief (Apple on-device model), cached.
+    public var aiDebrief: AIDebrief?
+    /// AI mood labels per section, cached.
+    public var aiMoods: [MoodSection]?
+    /// `AICoachingPrompt.analysisKey` when the debrief was written; a different key means stale.
+    public var aiAnalysisKey: String?
+    /// Same, for the mood labels.
+    public var aiMoodsKey: String?
 
     public init(
         id: UUID = UUID(),
@@ -173,6 +181,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, sourcePath, createdAt, duration, modelName, speakers, utterances
         case folderID, chat, sectionNotes, summary, vocabularyCorrections, sessionType, meSpeakerKey
+        case aiDebrief, aiMoods, aiAnalysisKey, aiMoodsKey
     }
 
     /// Tolerant decoding so files written by older versions keep loading.
@@ -193,6 +202,11 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         vocabularyCorrections = try c.decodeIfPresent([String].self, forKey: .vocabularyCorrections)
         sessionType = (try? c.decodeIfPresent(SessionType.self, forKey: .sessionType)) ?? nil
         meSpeakerKey = try c.decodeIfPresent(String.self, forKey: .meSpeakerKey)
+        // Cached AI output: never let a format change stop a transcript from loading.
+        aiDebrief = (try? c.decodeIfPresent(AIDebrief.self, forKey: .aiDebrief)) ?? nil
+        aiMoods = (try? c.decodeIfPresent([MoodSection].self, forKey: .aiMoods)) ?? nil
+        aiAnalysisKey = try? c.decodeIfPresent(String.self, forKey: .aiAnalysisKey)
+        aiMoodsKey = try? c.decodeIfPresent(String.self, forKey: .aiMoodsKey)
     }
 
     /// The session type in effect: the recording's own, else its folder's, else General.

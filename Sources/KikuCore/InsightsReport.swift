@@ -37,6 +37,33 @@ public enum InsightsReport {
             if !notes.isEmpty { md += "### Worth noting\n\n" + list(notes) }
         }
 
+        if let d = t.aiDebrief {
+            md += "## AI debrief\n\n"
+            md += "_Written on-device by Apple Intelligence on \(d.generatedAt.formatted(date: .abbreviated, time: .shortened))._\n\n"
+            md += d.summary + "\n\n"
+            func points(_ title: String, _ ps: [AIPoint]) {
+                guard !ps.isEmpty else { return }
+                md += "### \(title)\n\n"
+                for p in ps {
+                    md += "- **\(p.title)**\(p.at.map { " (at \(TimeFormat.clock($0)))" } ?? ""). \(p.detail)"
+                    if let q = p.quote { md += " “\(q)”" }
+                    md += "\n"
+                }
+                md += "\n"
+            }
+            points("Went well", d.strengths)
+            points("To work on", d.improvements)
+            if !d.tryNext.isEmpty { md += "**Try next time:** \(d.tryNext)\n\n" }
+        }
+
+        if let moods = t.aiMoods, !moods.isEmpty {
+            md += "## Mood by section\n\n"
+            for m in moods {
+                md += "- \(TimeFormat.clock(m.start))–\(TimeFormat.clock(m.end)): **\(m.mood.label)**. \(m.note)\n"
+            }
+            md += "\n"
+        }
+
         md += "## Speakers\n\n"
         md += "| Speaker | Talk time | Share | Turns | Longest turn | Pace (wpm) | Questions | Fillers /100w | Interruptions (made/received) | Tone |\n"
         md += "|---|---|---|---|---|---|---|---|---|---|\n"
