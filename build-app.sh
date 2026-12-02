@@ -46,6 +46,15 @@ find "$BIN_DIR" -maxdepth 1 -name "*.bundle" -exec cp -R {} "$APP/Contents/Resou
 # Sign the helper first, then the bundle.
 codesign --force --sign - "$APP/Contents/MacOS/kiku-mcp"
 codesign --force --deep --sign - "$APP"
+# macOS caches app icons by bundle id and path; re-register so a changed icon shows up
+# (a copy that is already running keeps its old icon until it is quit).
+touch "$APP"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+[[ -x "$LSREGISTER" ]] && "$LSREGISTER" -f "$APP" >/dev/null 2>&1 || true
+if pgrep -xq Kiku; then
+  echo "Note: kiku is still running. Quit it (⌘Q) before opening the new build, or you'll see the old one."
+fi
+
 echo "Built $APP (version $CODE_VERSION)"
 echo "Run it with: open \"$APP\"   (or drag it into /Applications)"
 echo "MCP server: $APP/Contents/MacOS/kiku-mcp  (Settings → MCP server has copy-paste config)"
