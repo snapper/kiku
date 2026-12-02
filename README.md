@@ -1,4 +1,4 @@
-# SpeakerScribe
+# kiku
 
 A native macOS app that transcribes audio and video files, works out **who said what**, and lets you
 **chat with your recordings**, one at a time, a folder at a time, or across your whole library.
@@ -37,7 +37,7 @@ Your transcripts are also available outside the app:
   - a folder, which chats across every recording in it;
   - **All Recordings**.
 
-  Answers cite recording titles and timestamps. Chats and transcripts are saved in `~/Library/Application Support/SpeakerScribe`.
+  Answers cite recording titles and timestamps. Chats and transcripts are saved in `~/Library/Application Support/kiku`.
 - **Accessible:**
   - Full VoiceOver support: labelled controls, a "Play from here" action on each transcript line, spoken talk-time stats, and an announcement when a chat answer arrives.
   - Live Markdown copies of every transcript (see below).
@@ -57,10 +57,10 @@ Apple's on-device model has a context window of about 4K tokens, so `ChatEngine`
 
 ## Accessible transcripts (Markdown copies)
 
-By default SpeakerScribe keeps a plain-text copy of every transcript in `~/Documents/SpeakerScribe`. You can change the location, or turn this off, in Settings.
+By default kiku keeps a plain-text copy of every transcript in `~/Documents/kiku`. You can change the location, or turn this off, in Settings.
 
 ```
-~/Documents/SpeakerScribe/
+~/Documents/kiku/
   Client ACME/
     Kickoff.md
     Pricing review.md
@@ -74,7 +74,7 @@ By default SpeakerScribe keeps a plain-text copy of every transcript in `~/Docum
 
 ## Local MCP server
 
-The app bundle includes `speakerscribe-mcp`, a **read-only** Model Context Protocol server that runs over stdio:
+The app bundle includes `kiku-mcp`, a **read-only** Model Context Protocol server that runs over stdio:
 
 - It reads the same library the app writes, fresh on every call.
 - It makes no network connections.
@@ -96,8 +96,8 @@ For **Claude Desktop**, add this to `~/Library/Application Support/Claude/claude
 ```json
 {
   "mcpServers": {
-    "speakerscribe": {
-      "command": "/Applications/SpeakerScribe.app/Contents/MacOS/speakerscribe-mcp"
+    "kiku": {
+      "command": "/Applications/kiku.app/Contents/MacOS/kiku-mcp"
     }
   }
 }
@@ -106,12 +106,26 @@ For **Claude Desktop**, add this to `~/Library/Application Support/Claude/claude
 For **Claude Code**:
 
 ```bash
-claude mcp add speakerscribe -- /Applications/SpeakerScribe.app/Contents/MacOS/speakerscribe-mcp
+claude mcp add kiku -- /Applications/kiku.app/Contents/MacOS/kiku-mcp
 ```
 
-To check the server outside any client, run `scripts/mcp-smoke-test.sh`. It sends `initialize`, `tools/list` and a couple of tool calls, then prints the responses. To point the app and the server at a different library, set `SPEAKERSCRIBE_LIBRARY`.
+To check the server outside any client, run `scripts/mcp-smoke-test.sh`. It sends `initialize`, `tools/list` and a couple of tool calls, then prints the responses. To point the app and the server at a different library, set `KIKU_LIBRARY`.
 
 > When Claude Desktop or Claude Code answers through MCP, the excerpts it fetches are sent to Claude in the cloud, the same as any other connector. For a fully offline experience, use the in-app chat.
+
+## Upgrading from SpeakerScribe
+
+kiku was called SpeakerScribe before version 0.5. The first time kiku launches, it moves your data across once:
+
+- **Transcripts, folders and chats:** `~/Library/Application Support/SpeakerScribe` → `~/Library/Application Support/kiku`.
+- **Markdown copies:** `~/Documents/SpeakerScribe` → `~/Documents/kiku`, but only if you kept the default location. A folder you chose yourself stays where it is.
+- **Settings**, including your custom vocabulary.
+
+Nothing is merged or overwritten: if kiku already has data, the old copy is left untouched.
+
+**After upgrading:**
+- Delete the old `SpeakerScribe.app`.
+- The MCP server is now `kiku-mcp` and its config name is `kiku`. Update Claude Desktop or Claude Code using the copy buttons in **Settings → MCP server**.
 
 ## Requirements
 
@@ -124,9 +138,9 @@ To check the server outside any client, run `scripts/mcp-smoke-test.sh`. It send
 ## Build & run
 
 ```bash
-git clone <this repo> && cd SpeakerScribe
-./build-app.sh            # builds build/SpeakerScribe.app (release, ad-hoc signed)
-open build/SpeakerScribe.app
+git clone <this repo> && cd kiku
+./build-app.sh            # builds build/kiku.app (release, ad-hoc signed)
+open build/kiku.app
 ```
 
 To run the unit tests (alignment, editing, export, Markdown mirror, MCP tools), use `swift test`.
@@ -139,7 +153,7 @@ The first transcription takes longer because the models download and compile. Af
 
 ```
 Sources/
-  SpeakerScribeCore/     Shared, ML-free, unit-tested
+  KikuCore/     Shared, ML-free, unit-tested
     Transcript.swift       Transcript / Speaker / Utterance / Folder / ChatMessage types
     Transcript+Editing     rename / merge / reassign speakers
     SpeakerAligner         words + diarization spans -> speaker turns
@@ -147,15 +161,19 @@ Sources/
     Exporter               TXT / Markdown (front matter) / SRT / VTT / JSON
     MarkdownMirror         live .md copies with a manifest
     Library, LibraryTools  on-disk library + the queries behind the MCP tools
-  SpeakerScribe/          The app
+  Kiku/          The app
     App/                   entry point, AppModel (job queue, settings), AudioPlayer
     Pipeline/              AudioLoader, TranscriptionEngine (FluidAudio ASR + diarization)
     Chat/                  ChatEngine (context strategy + Apple Foundation Models)
     Models/                TranscriptStore (persistence, folders, mirror sync)
     Views/                 sidebar with folders, transcript, folder view, chat, settings
-  speakerscribe-mcp/      stdio MCP server (JSON-RPC), uses SpeakerScribeCore
-Tests/SpeakerScribeCoreTests/
+  kiku-mcp/      stdio MCP server (JSON-RPC), uses KikuCore
+Tests/KikuCoreTests/
 ```
+
+**App icon.** The master is `Resources/Icon/kiku-icon.svg`, direction A3 "Voices bloom": twelve folded-paper petals in the tincrane colours, one colour group per speaker.
+- `build-app.sh` compiles the PNGs in `Resources/AppIcon.iconset` into the app's `.icns`.
+- After editing the SVG, regenerate the PNGs with `node scripts/render-icon.mjs`. This needs Playwright.
 
 ## Custom vocabulary
 

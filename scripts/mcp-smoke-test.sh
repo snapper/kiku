@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Sends a handful of MCP requests to speakerscribe-mcp and prints the responses.
-# Usage: scripts/mcp-smoke-test.sh [path-to-speakerscribe-mcp]
+# Sends a handful of MCP requests to kiku-mcp and prints the responses.
+# Usage: scripts/mcp-smoke-test.sh [path-to-kiku-mcp]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN="${1:-}"
 if [[ -z "$BIN" ]]; then
-  swift build -c release --product speakerscribe-mcp >/dev/null
-  BIN="$(swift build -c release --show-bin-path)/speakerscribe-mcp"
+  swift build -c release --product kiku-mcp >/dev/null
+  BIN="$(swift build -c release --show-bin-path)/kiku-mcp"
 fi
 
 printf '%s\n' \

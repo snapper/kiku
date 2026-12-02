@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "SpeakerScribe",
+    name: "Kiku",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "SpeakerScribe", targets: ["SpeakerScribe"]),
-        .executable(name: "speakerscribe-mcp", targets: ["speakerscribe-mcp"]),
+        .executable(name: "Kiku", targets: ["Kiku"]),
+        .executable(name: "kiku-mcp", targets: ["kiku-mcp"]),
     ],
     dependencies: [
         // On-device ASR (Parakeet) + speaker diarization (pyannote Community-1) on Core ML / ANE.
@@ -16,27 +16,27 @@ let package = Package(
         // Data model, alignment, retrieval, export and library I/O. No ML dependencies,
         // shared by the app and the MCP server.
         .target(
-            name: "SpeakerScribeCore",
-            path: "Sources/SpeakerScribeCore"
+            name: "KikuCore",
+            path: "Sources/KikuCore"
         ),
         .executableTarget(
-            name: "SpeakerScribe",
+            name: "Kiku",
             dependencies: [
-                "SpeakerScribeCore",
+                "KikuCore",
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
-            path: "Sources/SpeakerScribe"
+            path: "Sources/Kiku"
         ),
         // Local MCP server (stdio) exposing the transcript library to Claude Desktop / Claude Code.
         .executableTarget(
-            name: "speakerscribe-mcp",
-            dependencies: ["SpeakerScribeCore"],
-            path: "Sources/speakerscribe-mcp"
+            name: "kiku-mcp",
+            dependencies: ["KikuCore"],
+            path: "Sources/kiku-mcp"
         ),
         .testTarget(
-            name: "SpeakerScribeCoreTests",
-            dependencies: ["SpeakerScribeCore"],
-            path: "Tests/SpeakerScribeCoreTests"
+            name: "KikuCoreTests",
+            dependencies: ["KikuCore"],
+            path: "Tests/KikuCoreTests"
         ),
     ],
     swiftLanguageModes: [.v5]

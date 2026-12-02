@@ -3,17 +3,19 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>SpeakerScribe</string>
+    <string>kiku</string>
     <key>CFBundleDisplayName</key>
-    <string>SpeakerScribe</string>
+    <string>kiku</string>
     <key>CFBundleIdentifier</key>
-    <string>app.speakerscribe.SpeakerScribe</string>
+    <string>com.tincrane.kiku</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
-    <string>SpeakerScribe</string>
+    <string>Kiku</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.4.2</string>
+    <string>0.5.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>

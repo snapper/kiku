@@ -1,0 +1,61 @@
+import AppKit
+import SwiftUI
+import KikuCore
+
+@main
+struct KikuApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var store: TranscriptStore
+    @StateObject private var model: AppModel
+
+    init() {
+        // Must run before anything reads settings or the library.
+        AppMigration.runIfNeeded()
+        let store = TranscriptStore()
+        _store = StateObject(wrappedValue: store)
+        _model = StateObject(wrappedValue: AppModel(store: store))
+    }
+
+    var body: some Scene {
+        WindowGroup("kiku \(AppInfo.version)") {
+            RootView()
+                .environmentObject(store)
+                .environmentObject(model)
+                .frame(minWidth: 900, minHeight: 560)
+                .onAppear { appDelegate.model = model }
+        }
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Add Audio Files…") { NotificationCenter.default.post(name: .openFiles, object: nil) }
+                    .keyboardShortcut("o")
+            }
+        }
+
+        Settings {
+            SettingsView()
+                .environmentObject(model)
+                .environmentObject(store)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: AppModel?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Needed when launched as a bare executable via `swift run` (no .app bundle).
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Files dropped on the Dock icon or opened with "Open With → kiku".
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in self.model?.enqueue(urls) }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+extension Notification.Name {
+    static let openFiles = Notification.Name("kiku.openFiles")
+}
