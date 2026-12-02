@@ -33,6 +33,10 @@ struct PeopleView: View {
                     Toggle("Recognise voices", isOn: $recogniseVoices)
                         .help("Name known voices automatically in new recordings")
                 }
+                if !store.people.isEmpty {
+                    Text("\(store.people.count) \(store.people.count == 1 ? "person" : "people") recognised by voice")
+                        .font(.subheadline)
+                }
                 Text("kiku learns a voice when you name a speaker, then names that person in future recordings. A “?” means it isn't sure: click the speaker to confirm or correct it, and corrections improve matching. Voiceprints stay on this Mac.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
