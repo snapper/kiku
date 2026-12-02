@@ -46,7 +46,7 @@ struct TranscriptView: View {
     var body: some View {
         if let transcript = store.transcript(transcriptID) {
             let sessionType = transcript.effectiveSessionType(folder: transcript.folderID.flatMap { store.folder($0) })
-            let meKey = transcript.resolvedMeKey(myName: model.myName)
+            let meKey = transcript.resolvedMeKey(myName: model.myName, mePersonID: store.people.first(where: \.isMe)?.id)
             HSplitView {
                 VStack(spacing: 0) {
                     TranscriptHeader(transcript: transcript, player: player, sessionType: sessionType, meKey: meKey)
@@ -252,24 +252,26 @@ struct SpeakerChip: View {
         return "\(name)\(isMe ? " (you)" : ""), \(sharePercent) percent of talk time, \(time)"
     }
 
+    private var recognition: Recognition? { speakerStat.speaker.recognition }
+    private var isVoiceMatch: Bool { recognition == .automatic || recognition == .suggested }
+
     /// Mark or unmark this speaker as the app's user. Marking also fills in your name: the
     /// speaker gets your saved name if they still have a default one, and a real name you've
-    /// given them becomes your saved name if you haven't set one.
+    /// given them becomes your saved name if you haven't set one. With a voiceprint, kiku then
+    /// recognises your voice in future recordings.
     private func toggleMe() {
         let key = speakerStat.speaker.id
         let currentName = speakerStat.speaker.name
         let myName = model.myName.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.update(transcript.id) { t in
-            if isMe {
-                t.meSpeakerKey = nil
-            } else {
-                t.meSpeakerKey = key
-                if !myName.isEmpty, Vocabulary.isDefaultSpeakerName(currentName) {
-                    t.renameSpeaker(key, to: myName)
-                }
-            }
+        if isMe {
+            store.setMe(transcript.id, speaker: key, isMe: false)
+            return
         }
-        if !isMe, myName.isEmpty, !Vocabulary.isDefaultSpeakerName(currentName) {
+        if !myName.isEmpty, Vocabulary.isDefaultSpeakerName(currentName) {
+            store.nameSpeaker(transcript.id, speaker: key, as: myName)
+        }
+        store.setMe(transcript.id, speaker: key, isMe: true)
+        if myName.isEmpty, !Vocabulary.isDefaultSpeakerName(currentName) {
             model.myName = currentName
         }
     }
@@ -281,7 +283,13 @@ struct SpeakerChip: View {
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(SpeakerPalette.color(speakerStat.speaker.colorIndex)).frame(width: 9, height: 9)
-                Text(speakerStat.speaker.name).fontWeight(.medium)
+                Text(speakerStat.speaker.name + (recognition == .suggested ? "?" : "")).fontWeight(.medium)
+                if recognition == .automatic {
+                    Image(systemName: "waveform")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .help("Recognised by voice")
+                }
                 if isMe {
                     Text("you")
                         .font(.caption2.weight(.semibold))
@@ -293,6 +301,11 @@ struct SpeakerChip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.quaternary.opacity(0.6), in: Capsule())
+            .overlay {
+                if recognition == .suggested {
+                    Capsule().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                }
+            }
         }
         .buttonStyle(.plain)
         .help("Click to rename · \(TimeFormat.duration(speakerStat.talkTime)) talk time, \(speakerStat.wordCount) words")
@@ -306,8 +319,32 @@ struct SpeakerChip: View {
             if lines == 0 { remove(reassigningTo: nil) }
         }
         .accessibilityAction(named: isMe ? "This is not me" : "This is me") { toggleMe() }
+        .accessibilityAction(named: "Confirm voice match") {
+            if isVoiceMatch { store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id) }
+        }
         .popover(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 10) {
+                if isVoiceMatch {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(
+                            recognition == .suggested
+                                ? "Sounds like \(speakerStat.speaker.name). Is it?"
+                                : "Recognised as \(speakerStat.speaker.name) by voice.",
+                            systemImage: "waveform")
+                            .font(.callout)
+                        HStack {
+                            Button("Yes, it's \(speakerStat.speaker.name)") {
+                                store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                                editing = false
+                            }
+                            Button("No") {
+                                store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                                editing = false
+                            }
+                        }
+                    }
+                    Divider()
+                }
                 Text("Rename speaker").font(.headline)
                 TextField("Name", text: $draft)
                     .textFieldStyle(.roundedBorder)
@@ -330,6 +367,14 @@ struct SpeakerChip: View {
                 editing = true
             }
             Button(isMe ? "This Is Not Me" : "This Is Me") { toggleMe() }
+            if isVoiceMatch {
+                Button("Yes, This Is \(speakerStat.speaker.name)") {
+                    store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                }
+                Button("Not \(speakerStat.speaker.name)") {
+                    store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                }
+            }
             Menu("Merge Into") {
                 ForEach(others) { other in
                     Button(other.name) { remove(reassigningTo: other.id) }
@@ -366,7 +411,8 @@ struct SpeakerChip: View {
     }
 
     private func commit() {
-        store.update(transcript.id) { $0.renameSpeaker(speakerStat.speaker.id, to: draft) }
+        // Renaming also teaches kiku this voice (if the speaker has a voiceprint).
+        store.nameSpeaker(transcript.id, speaker: speakerStat.speaker.id, as: draft)
         editing = false
     }
 }

@@ -62,6 +62,12 @@ public enum Exporter {
             copy.chat = []
             copy.sectionNotes = nil
             copy.summary = nil
+            // Voiceprints are biometric data and never leave the Mac in an export.
+            copy.speakers = copy.speakers.map { speaker in
+                var s = speaker
+                s.voiceprint = nil
+                return s
+            }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601

@@ -102,6 +102,8 @@ extension Transcript {
                   let i = speakers.firstIndex(where: { $0.id == p.new })
             else { continue }
             speakers[i].name = oldSpeaker.name
+            speakers[i].personID = oldSpeaker.personID
+            speakers[i].recognition = oldSpeaker.recognition
             usedNew.insert(p.new)
             usedOld.insert(p.old)
         }

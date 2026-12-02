@@ -35,7 +35,18 @@ public enum SpeakerAligner {
         spans rawSpans: [SpeakerSpan],
         options: Options = Options()
     ) -> (speakers: [Speaker], utterances: [Utterance]) {
-        guard !words.isEmpty else { return ([], []) }
+        let r = alignWithMapping(words: words, spans: rawSpans, options: options)
+        return (r.speakers, r.utterances)
+    }
+
+    /// Like `align`, plus the mapping from the diarizer's raw speaker IDs to speaker keys
+    /// (used to attach per-speaker voiceprints).
+    public static func alignWithMapping(
+        words: [Word],
+        spans rawSpans: [SpeakerSpan],
+        options: Options = Options()
+    ) -> (speakers: [Speaker], utterances: [Utterance], keyForRaw: [String: String]) {
+        guard !words.isEmpty else { return ([], [], [:]) }
 
         let spans = rawSpans.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
 
@@ -96,7 +107,7 @@ public enum SpeakerAligner {
         }
         flush()
 
-        return (speakers, utterances)
+        return (speakers, utterances, keyForRaw)
     }
 
     // MARK: - Helpers

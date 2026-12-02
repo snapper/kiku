@@ -116,6 +116,8 @@ final class TranscriptionEngine: @unchecked Sendable {
         if let n = diarization.exactSpeakerCount, n > 0 {
             config = config.withSpeakers(exactly: n)
         }
+        // Per-chunk embeddings let us build a clean voiceprint per speaker (voice signatures).
+        config.exposeChunkEmbeddings = true
         let diarizer = OfflineDiarizerManager(config: config)
         // macOS 14 has an Apple BNNS bug that can crash Core ML on the CPU path (fixed in 15).
         // Allowing GPU routing (.all) is the mitigation FluidAudio's issue #878 reports.
@@ -171,7 +173,18 @@ final class TranscriptionEngine: @unchecked Sendable {
 
         // 5. Merge
         progress(.aligning)
-        var (speakers, utterances) = SpeakerAligner.align(words: words, spans: spans)
+        let aligned = SpeakerAligner.alignWithMapping(words: words, spans: spans)
+        var speakers = aligned.speakers
+        var utterances = aligned.utterances
+
+        // Voiceprints from clean speech only (no crosstalk, no short turns); speakers without
+        // enough consistent speech get none and simply won't be recognised by voice.
+        let voiceprints = SpeakerUtilities.cleanEmbeddingsBySpeaker(diarResult)
+        for (raw, key) in aligned.keyForRaw {
+            if let v = voiceprints[raw], let i = speakers.firstIndex(where: { $0.id == key }) {
+                speakers[i].voiceprint = v
+            }
+        }
 
         // Fallback: ASR produced text but no timings (shouldn't happen with Parakeet).
         if utterances.isEmpty, !asrResult.text.isEmpty {

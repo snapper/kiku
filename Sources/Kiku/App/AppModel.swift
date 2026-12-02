@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SidebarSelection: Hashable {
     case library
+    case people
     case folder(UUID)
     case transcript(UUID)
     case job(UUID)
@@ -172,6 +173,8 @@ final class AppModel: ObservableObject {
                         transcript.meSpeakerKey = transcript.speakers.first { $0.name == name }?.id
                     }
                 }
+                // Voice signatures: learn from carried-over names, then recognise known voices.
+                store.applyVoiceSignatures(to: &transcript)
                 store.upsert(transcript)
                 jobs.removeAll { $0.id == id }
                 if selection == .job(id) || selection == nil {

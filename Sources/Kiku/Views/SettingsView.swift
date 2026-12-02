@@ -66,6 +66,14 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            Section("Voice signatures") {
+                Toggle("Recognise known voices in new recordings", isOn: $store.recogniseVoices)
+                Text("When you name a speaker, kiku saves a voiceprint for that person, on this Mac only, and uses it to name them in future recordings. Voiceprints are biometric data, so only name people who are happy to be recognised. Manage or forget people in the sidebar under People.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section("Speakers") {
                 Picker("Number of speakers", selection: $model.speakerCount) {
                     Text("Detect automatically").tag(0)

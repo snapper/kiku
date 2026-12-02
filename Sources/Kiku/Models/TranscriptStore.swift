@@ -9,6 +9,10 @@ import SwiftUI
 final class TranscriptStore: ObservableObject {
     @Published private(set) var transcripts: [Transcript] = []
     @Published private(set) var folders: [Folder] = []
+    /// People kiku recognises by voice (voice signatures).
+    @Published private(set) var people: [Person] = []
+    /// Name known voices automatically in new recordings.
+    @AppStorage("recogniseVoices") var recogniseVoices = true
     @Published var libraryChat: [ChatMessage] = [] {
         didSet { if isLoaded { saveLibraryChat() } }
     }
@@ -30,6 +34,7 @@ final class TranscriptStore: ObservableObject {
         let snapshot = LibrarySnapshot.load()
         transcripts = snapshot.transcripts
         folders = snapshot.folders
+        people = LibrarySnapshot.loadPeople()
         if let data = try? Data(contentsOf: LibraryPaths.libraryChatFile),
            let chat = try? LibraryCoding.decoder().decode([ChatMessage].self, from: data) {
             libraryChat = chat
@@ -78,6 +83,89 @@ final class TranscriptStore: ObservableObject {
         for id in ids {
             update(id) { $0.folderID = folderID }
         }
+    }
+
+    // MARK: - People and voice signatures
+
+    /// Run on a freshly transcribed recording: learn from speakers that already carry names you
+    /// gave them (re-transcribing), then name remaining speakers whose voice is known.
+    func applyVoiceSignatures(to t: inout Transcript) {
+        var people = self.people
+        VoiceLibrary.enrollNamedSpeakers(&t, people: &people)
+        if recogniseVoices { VoiceLibrary.recognise(&t, people: people) }
+        setPeople(people)
+    }
+
+    /// You named a speaker: rename and teach kiku their voice.
+    func nameSpeaker(_ transcriptID: UUID, speaker key: String, as name: String) {
+        var people = self.people
+        update(transcriptID) { VoiceLibrary.name(&$0, speaker: key, as: name, people: &people) }
+        setPeople(people)
+    }
+
+    func confirmSpeaker(_ transcriptID: UUID, speaker key: String) {
+        var people = self.people
+        update(transcriptID) { VoiceLibrary.confirm(&$0, speaker: key, people: &people) }
+        setPeople(people)
+    }
+
+    func rejectSpeaker(_ transcriptID: UUID, speaker key: String) {
+        var people = self.people
+        update(transcriptID) { VoiceLibrary.reject(&$0, speaker: key, people: &people) }
+        setPeople(people)
+    }
+
+    func setMe(_ transcriptID: UUID, speaker key: String, isMe: Bool) {
+        var people = self.people
+        update(transcriptID) { VoiceLibrary.setMe(&$0, speaker: key, isMe: isMe, people: &people) }
+        setPeople(people)
+    }
+
+    /// Mark a person as you (only one can be), or clear it.
+    func setPersonIsMe(_ id: UUID, _ isMe: Bool) {
+        var people = self.people
+        for i in people.indices { people[i].isMe = isMe ? (people[i].id == id) : (people[i].isMe && people[i].id != id) }
+        setPeople(people)
+    }
+
+    func renamePerson(_ id: UUID, to name: String) {
+        var people = self.people
+        var all = transcripts
+        VoiceLibrary.rename(person: id, to: name, people: &people, transcripts: &all)
+        saveChanged(all)
+        setPeople(people)
+    }
+
+    /// Delete a person's voiceprints; their names stay in transcripts.
+    func forgetPerson(_ id: UUID) {
+        var people = self.people
+        var all = transcripts
+        VoiceLibrary.forget(person: id, people: &people, transcripts: &all)
+        saveChanged(all)
+        setPeople(people)
+    }
+
+    func forgetAllVoices() {
+        for person in people { forgetPerson(person.id) }
+    }
+
+    /// Recordings in which this person's voice is linked.
+    func recordings(of personID: UUID) -> [Transcript] {
+        transcripts.filter { $0.speakers.contains { $0.personID == personID } }
+    }
+
+    private func setPeople(_ newValue: [Person]) {
+        guard newValue != people else { return }
+        people = newValue
+        do {
+            try encoder.encode(people).write(to: LibraryPaths.peopleFile, options: .atomic)
+        } catch {
+            NSLog("kiku: failed to save people: \(error)")
+        }
+    }
+
+    private func saveChanged(_ all: [Transcript]) {
+        for t in all where t != transcript(t.id) { upsert(t) }
     }
 
     // MARK: - Folders

@@ -55,6 +55,33 @@ Apple's on-device model has a context window of about 4K tokens, so `ChatEngine`
    - It answers from the notes.
    - The notes are cached with the transcript, so later broad questions are instant. Renaming or merging speakers clears the cache.
 
+## Voice signatures (People)
+
+kiku can recognise people by their voice across recordings.
+
+**How it learns:** when you name a speaker, kiku saves that speaker's voiceprint under that person in **People** (in the sidebar). FluidAudio builds the voiceprint from clean speech only, leaving out crosstalk and short interjections.
+
+**How it recognises:** in new recordings, unnamed speakers are compared with everyone in People by cosine distance between voiceprints:
+
+| Match | What kiku does |
+|---|---|
+| Under 0.45, clearly closer than anyone else | Names the speaker automatically and shows a waveform icon on the speaker chip |
+| Under 0.60 | Suggests a name with a "?" and a dashed outline. Click the chip to answer *Is it?* Yes / No |
+| Further away | Leaves the speaker unnamed |
+
+**Corrections:** renaming a wrongly matched speaker moves the voiceprint to the right person, and confirming a match adds another sample. Matching improves as you use it.
+
+**You:** "This is me" marks your voice as yours, so Insights finds you in future recordings even if your name isn't set.
+
+**Older recordings:** recordings made before 0.7 have no voiceprints. Use **Share → Re-transcribe** once, and everyone you'd already named in that recording is learned.
+
+**Managing people:** under **People** you can rename someone everywhere at once, mark yourself, open their recordings, or **Forget Voice**. Forgetting deletes their voiceprints, including the copies stored with transcripts. Names in transcripts stay.
+
+**Privacy:** voiceprints are biometric data.
+- They live only in `~/Library/Application Support/kiku`. They never appear in exports, Markdown copies or MCP responses.
+- Automatic recognition can be turned off in Settings.
+- Only name people who are happy to be recognised. For sessions with students or clients, get their consent first.
+
 ## Insights and coaching
 
 Every recording has an **Insights** tab next to the transcript (use the switch in the toolbar). Everything is computed on your Mac.

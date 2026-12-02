@@ -150,7 +150,8 @@ public struct LibraryTools {
         let t = try resolveRecording(ref)
         let folder = library.folder(t.folderID)
         let insights = InsightsEngine.analyze(
-            t, sessionType: t.effectiveSessionType(folder: folder), meKey: t.resolvedMeKey(myName: myName),
+            t, sessionType: t.effectiveSessionType(folder: folder),
+            meKey: t.resolvedMeKey(myName: myName, mePersonID: LibrarySnapshot.loadPeople().first(where: \.isMe)?.id),
             corpus: library.transcripts, toneScorer: toneScorer)
         return InsightsReport.markdown(t, insights)
     }

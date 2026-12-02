@@ -73,6 +73,8 @@ struct RootView: View {
         switch model.selection {
         case .library:
             ChatView(scope: .library)
+        case .people:
+            PeopleView()
         case .folder(let id):
             if store.folder(id) != nil {
                 FolderView(folderID: id).id(id)
@@ -110,6 +112,13 @@ struct SidebarView: View {
                 Label("All Recordings", systemImage: "bubble.left.and.text.bubble.right")
                     .tag(SidebarSelection.library)
                     .accessibilityHint("Chat across every recording")
+            }
+
+            Section("Library") {
+                Label("People", systemImage: "person.2.wave.2")
+                    .badge(store.people.count)
+                    .tag(SidebarSelection.people)
+                    .accessibilityHint("People kiku recognises by voice")
             }
 
             if !model.jobs.isEmpty {

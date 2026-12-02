@@ -25,6 +25,8 @@ public enum LibraryPaths {
     public static var transcriptsDirectory: URL { root.appendingPathComponent("Transcripts", isDirectory: true) }
     public static var foldersFile: URL { root.appendingPathComponent("folders.json") }
     public static var libraryChatFile: URL { root.appendingPathComponent("library-chat.json") }
+    /// People kiku recognises by voice, with their voiceprints. Stays on this Mac.
+    public static var peopleFile: URL { root.appendingPathComponent("people.json") }
 
     public static func transcriptFile(_ id: UUID) -> URL {
         transcriptsDirectory.appendingPathComponent("\(id.uuidString).json")
@@ -125,6 +127,13 @@ public struct LibrarySnapshot: Sendable {
               let folders = try? LibraryCoding.decoder().decode([Folder].self, from: data)
         else { return [] }
         return folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    public static func loadPeople() -> [Person] {
+        guard let data = try? Data(contentsOf: LibraryPaths.peopleFile),
+              let people = try? LibraryCoding.decoder().decode([Person].self, from: data)
+        else { return [] }
+        return people
     }
 
     public func folder(_ id: UUID?) -> Folder? {

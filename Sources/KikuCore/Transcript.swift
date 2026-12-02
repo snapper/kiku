@@ -38,11 +38,24 @@ public struct Speaker: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var colorIndex: Int
+    /// This speaker's voiceprint in this recording (nil for recordings made before voice
+    /// signatures, or when there wasn't enough clean speech).
+    public var voiceprint: [Float]?
+    /// The person in the People list this speaker is linked to.
+    public var personID: UUID?
+    /// How the link was made: recognised automatically, suggested, or confirmed by you.
+    public var recognition: Recognition?
 
-    public init(id: String, name: String, colorIndex: Int) {
+    public init(
+        id: String, name: String, colorIndex: Int, voiceprint: [Float]? = nil, personID: UUID? = nil,
+        recognition: Recognition? = nil
+    ) {
         self.id = id
         self.name = name
         self.colorIndex = colorIndex
+        self.voiceprint = voiceprint
+        self.personID = personID
+        self.recognition = recognition
     }
 }
 
@@ -187,9 +200,14 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         sessionType ?? folder?.sessionType ?? .general
     }
 
-    /// Which speaker is you: the one marked "This is me", else one named `myName`.
-    public func resolvedMeKey(myName: String?) -> String? {
+    /// Which speaker is you: the one marked "This is me", else the one whose voice is linked to
+    /// your person in the People list (`mePersonID`), else one named `myName`.
+    public func resolvedMeKey(myName: String?, mePersonID: UUID? = nil) -> String? {
         if let meSpeakerKey, speaker(meSpeakerKey) != nil { return meSpeakerKey }
+        if let mePersonID,
+           let s = speakers.first(where: { $0.personID == mePersonID && $0.recognition != .suggested }) {
+            return s.id
+        }
         guard let name = myName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         return speakers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.id
     }
