@@ -112,7 +112,8 @@ public enum InsightsEngine {
         sessionType: SessionType,
         meKey: String?,
         corpus: [Transcript] = [],
-        toneScorer: ((String) -> Double?)? = nil
+        toneScorer: ((String) -> Double?)? = nil,
+        includeTopics: Bool = true
     ) -> SessionInsights {
         let scorer = toneScorer ?? NaturalLanguageTone.makeScorer()
         let utterances = t.utterances.sorted { $0.start < $1.start }
@@ -223,7 +224,7 @@ public enum InsightsEngine {
             timeline: timeline(utterances),
             tone: tone,
             overallTone: overallTone,
-            topics: TopicExtractor.topics(for: t, corpus: corpus),
+            topics: includeTopics ? TopicExtractor.topics(for: t, corpus: corpus) : [],
             tips: []
         )
         insights.focusKeys = focusKeys(insights)

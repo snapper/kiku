@@ -116,7 +116,10 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var title: String
     public var sourcePath: String
+    /// When it was transcribed.
     public var createdAt: Date
+    /// When the recording was made (from the filename or file dates), if known. Used for trends.
+    public var recordedAt: Date?
     public var duration: Double
     public var modelName: String
     public var speakers: [Speaker]
@@ -179,7 +182,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, sourcePath, createdAt, duration, modelName, speakers, utterances
+        case id, title, sourcePath, createdAt, recordedAt, duration, modelName, speakers, utterances
         case folderID, chat, sectionNotes, summary, vocabularyCorrections, sessionType, meSpeakerKey
         case aiDebrief, aiMoods, aiAnalysisKey, aiMoodsKey
     }
@@ -191,6 +194,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         title = try c.decode(String.self, forKey: .title)
         sourcePath = try c.decodeIfPresent(String.self, forKey: .sourcePath) ?? ""
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        recordedAt = try? c.decodeIfPresent(Date.self, forKey: .recordedAt)
         duration = try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0
         modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? ""
         speakers = try c.decodeIfPresent([Speaker].self, forKey: .speakers) ?? []

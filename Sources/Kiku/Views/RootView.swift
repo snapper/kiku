@@ -319,10 +319,17 @@ struct FolderView: View {
     @EnvironmentObject private var model: AppModel
     let folderID: UUID
     @State private var editingVocabulary = false
+    @State private var mode: Mode = .recordings
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case recordings = "Recordings", trends = "Trends"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         if let folder = store.folder(folderID) {
             let recordings = store.transcripts(inFolder: folderID)
+                .sorted { TrendsEngine.date(of: $0) > TrendsEngine.date(of: $1) }
             HSplitView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -353,9 +360,22 @@ struct FolderView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(16)
+                    if !recordings.isEmpty {
+                        Picker("View", selection: $mode) {
+                            ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                        .help("See the recordings, or how things are changing across them")
+                    }
                     Divider()
 
-                    if recordings.isEmpty {
+                    if !recordings.isEmpty, mode == .trends {
+                        TrendsView(folder: folder, recordings: recordings)
+                    } else if recordings.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)
                             Text("Drag recordings onto this folder in the sidebar, or drop audio files here while the folder is selected.")
@@ -378,7 +398,7 @@ struct FolderView: View {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(t.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
+                                    Text(TrendsEngine.date(of: t), style: .date).font(.caption).foregroundStyle(.secondary)
                                     Text(TimeFormat.duration(t.duration)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                                 .contentShape(Rectangle())

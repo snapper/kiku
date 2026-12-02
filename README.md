@@ -55,6 +55,35 @@ Apple's on-device model has a context window of about 4K tokens, so `ChatEngine`
    - It answers from the notes.
    - The notes are cached with the transcript, so later broad questions are instant. Renaming or merging speakers clears the cache.
 
+## Trends across a folder
+
+Open a folder and switch to **Trends** to see how things are changing across its recordings, in the order they were recorded.
+
+**You, session by session:** one small chart per measure, with the target band for the folder's main session type shaded in:
+
+| Measure | Better is |
+|---|---|
+| Talk share | lower (against the session type's target) |
+| Pace | inside the target range |
+| Questions per 10 minutes | higher |
+| Longest stretch talking | shorter |
+| Filler words per 100 | fewer |
+| Times you cut in | fewer |
+| Tone | more positive |
+
+- Each chart has a verdict: improving, getting worse, or steady. It compares your later sessions with your earlier ones and ignores changes too small to matter.
+- Hover a point for that session's title, date and value; click it to open the recording.
+
+**Participation:** a table of each person's share of talk time in every recording. People are followed by voice where kiku recognises them (see Voice signatures), otherwise by name. kiku flags anyone who has gone noticeably quieter, or started speaking up more, in the last couple of sessions.
+
+**Highlights** summarise what's improving, what's slipping, and anyone going quiet. **Export Trends Report (.md)** saves it all as Markdown, and the MCP tool `get_trends` gives Claude Desktop or Claude Code the same report.
+
+**Recording dates:** kiku uses the date a session was *recorded*, not when it was transcribed:
+1. A date in the filename, if there is one. Plaud and Audio Hijack usually add one, e.g. `2026-11-03 10_15_23.mp3`.
+2. Otherwise, the earlier of the audio file's created and modified dates.
+
+Older transcripts get their recording date filled in automatically on first launch.
+
 ## Voice signatures (People)
 
 kiku can recognise people by their voice across recordings.
@@ -163,6 +192,7 @@ The app bundle includes `kiku-mcp`, a **read-only** Model Context Protocol serve
 | `search_transcripts` | The most relevant speaker-attributed passages for a question or topic, in one folder or across all recordings |
 | `get_transcript` | Full `[m:ss] Speaker: text` transcript of one recording. Supports a time window and pagination for long recordings |
 | `get_insights` | Session analytics and coaching for one recording, as described in *Insights and coaching* |
+| `get_trends` | How you and each participant changed across a folder's recordings (see *Trends across a folder*) |
 | `get_recording_info` | Date, duration, folder, source file, talk time per speaker, plus any summary already generated in the app |
 
 **Setup:** open **Settings → MCP server** in the app, which has copy buttons for both of these.

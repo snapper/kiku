@@ -61,6 +61,11 @@ struct Tools {
             properties: ["recording": prop("string", "Recording id (preferred) or title.")],
             required: ["recording"]),
         tool(
+            "get_trends", "Get folder trends",
+            "How the user (and each participant) changed across a folder's recordings, in recording-date order: talk share, pace, questions, longest monologue, filler words, interruptions and tone against the session type's targets, plus participation per person and highlights such as someone going quiet.",
+            properties: ["folder": prop("string", "Folder name or id (or \"unfiled\").")],
+            required: ["folder"]),
+        tool(
             "get_recording_info", "Get recording info",
             "Metadata for one recording: date, duration, folder, source file, per-speaker talk time, and any summary/notes already generated in the app.",
             properties: ["recording": prop("string", "Recording id (preferred) or title.")],
@@ -88,6 +93,9 @@ struct Tools {
             // The app's "Your name" setting, so "you" is recognised the same way as in the app.
             let myName = UserDefaults(suiteName: "com.tincrane.kiku")?.string(forKey: "myName")
             return try tools.insightsReport(try required(a, "recording"), myName: myName)
+        case "get_trends":
+            let myName = UserDefaults(suiteName: "com.tincrane.kiku")?.string(forKey: "myName")
+            return try tools.trendsReport(folder: try required(a, "folder"), myName: myName)
         case "get_recording_info":
             return try tools.recordingInfo(try required(a, "recording"))
         default:

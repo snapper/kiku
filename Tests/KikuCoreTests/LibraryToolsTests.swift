@@ -61,4 +61,10 @@ final class LibraryToolsTests: XCTestCase {
         XCTAssertTrue(md.hasPrefix("# Insights: ACME kickoff"))
         XCTAssertTrue(md.contains("you: Dana"))
     }
+
+    func testTrendsReport() throws {
+        let (lib, _, _, _) = makeLibrary()
+        let md = try LibraryTools(library: lib).trendsReport(folder: "acme", myName: "Dana", toneScorer: { _ in 0 })
+        XCTAssertTrue(md.hasPrefix("# Trends: Client ACME"))
+    }
 }

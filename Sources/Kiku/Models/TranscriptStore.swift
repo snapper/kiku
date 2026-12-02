@@ -35,6 +35,7 @@ final class TranscriptStore: ObservableObject {
         transcripts = snapshot.transcripts
         folders = snapshot.folders
         people = LibrarySnapshot.loadPeople()
+        backfillRecordingDates()
         if let data = try? Data(contentsOf: LibraryPaths.libraryChatFile),
            let chat = try? LibraryCoding.decoder().decode([ChatMessage].self, from: data) {
             libraryChat = chat
@@ -82,6 +83,19 @@ final class TranscriptStore: ObservableObject {
         guard folderID == nil || folder(folderID!) != nil else { return }
         for id in ids {
             update(id) { $0.folderID = folderID }
+        }
+    }
+
+    /// Recordings transcribed before 0.9 have no recording date: work it out from the filename or
+    /// the audio file's dates, once.
+    private func backfillRecordingDates() {
+        for i in transcripts.indices where transcripts[i].recordedAt == nil {
+            let url = transcripts[i].sourceURL
+            let dates = RecordingDate.fileDates(url)
+            guard let when = RecordingDate.guess(fileName: url.lastPathComponent, created: dates.created, modified: dates.modified)
+            else { continue }
+            transcripts[i].recordedAt = when
+            save(transcripts[i])
         }
     }
 

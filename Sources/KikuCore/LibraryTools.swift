@@ -145,6 +145,17 @@ public struct LibraryTools {
         return result
     }
 
+    /// How you and the other participants are changing across a folder, as Markdown.
+    public func trendsReport(folder ref: String, myName: String?, toneScorer: ((String) -> Double?)? = nil) throws -> String {
+        let folder = try resolveFolder(ref)
+        let items = library.transcripts(inFolder: folder?.id)
+        guard !items.isEmpty else { throw LibraryToolError.notFound("recordings in that folder") }
+        let trends = TrendsEngine.compute(
+            items, folder: folder, myName: myName,
+            mePersonID: LibrarySnapshot.loadPeople().first(where: \.isMe)?.id, toneScorer: toneScorer)
+        return TrendsReport.markdown(folderName: folder?.name ?? "Unfiled", trends)
+    }
+
     /// Analytics and coaching for one recording, as Markdown (see `InsightsReport`).
     public func insightsReport(_ ref: String, myName: String?, toneScorer: ((String) -> Double?)? = nil) throws -> String {
         let t = try resolveRecording(ref)

@@ -164,6 +164,7 @@ final class AppModel: ObservableObject {
                     transcript.id = old.id
                     transcript.title = old.title
                     transcript.createdAt = old.createdAt
+                    transcript.recordedAt = old.recordedAt ?? transcript.recordedAt
                     transcript.folderID = old.folderID
                     transcript.chat = old.chat
                     transcript.sessionType = old.sessionType

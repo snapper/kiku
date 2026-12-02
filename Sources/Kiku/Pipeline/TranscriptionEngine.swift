@@ -194,7 +194,8 @@ final class TranscriptionEngine: @unchecked Sendable {
             ]
         }
 
-        return Transcript(
+        let fileDates = RecordingDate.fileDates(url)
+        var transcript = Transcript(
             title: url.deletingPathExtension().lastPathComponent,
             sourcePath: url.path,
             createdAt: Date(),
@@ -204,6 +205,9 @@ final class TranscriptionEngine: @unchecked Sendable {
             utterances: utterances,
             vocabularyCorrections: vocabulary.isEmpty ? nil : corrections
         )
+        transcript.recordedAt = RecordingDate.guess(
+            fileName: url.lastPathComponent, created: fileDates.created, modified: fileDates.modified)
+        return transcript
     }
 
     // MARK: - Private
