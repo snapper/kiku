@@ -11,8 +11,11 @@ final class TranscriptStore: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     /// People kiku recognises by voice (voice signatures).
     @Published private(set) var people: [Person] = []
-    /// Name known voices automatically in new recordings.
-    @AppStorage("recogniseVoices") var recogniseVoices = true
+    /// Name known voices automatically in new recordings. Read straight from UserDefaults
+    /// (views bind to it with their own @AppStorage) rather than kept as published state here.
+    var recogniseVoices: Bool {
+        UserDefaults.standard.object(forKey: "recogniseVoices") as? Bool ?? true
+    }
     @Published var libraryChat: [ChatMessage] = [] {
         didSet { if isLoaded { saveLibraryChat() } }
     }

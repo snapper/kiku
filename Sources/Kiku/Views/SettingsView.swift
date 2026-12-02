@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var store: TranscriptStore
     @State private var copied: String?
+    @AppStorage("recogniseVoices") private var recogniseVoices = true
 
     var body: some View {
         Form {
@@ -67,7 +68,7 @@ struct SettingsView: View {
             }
 
             Section("Voice signatures") {
-                Toggle("Recognise known voices in new recordings", isOn: $store.recogniseVoices)
+                Toggle("Recognise known voices in new recordings", isOn: $recogniseVoices)
                 Text("When you name a speaker, kiku saves a voiceprint for that person, on this Mac only, and uses it to name them in future recordings. Voiceprints are biometric data, so only name people who are happy to be recognised. Manage or forget people in the sidebar under People.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

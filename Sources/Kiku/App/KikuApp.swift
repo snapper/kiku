@@ -27,6 +27,14 @@ struct KikuApp: App {
                 .onAppear { appDelegate.model = model }
         }
         .commands {
+            // Navigation that works even if the sidebar can't be used.
+            CommandGroup(after: .sidebar) {
+                Button("Ask All Recordings") { model.selection = .library }
+                    .keyboardShortcut("1")
+                Button("People") { model.selection = .people }
+                    .keyboardShortcut("2")
+                Divider()
+            }
             CommandGroup(after: .newItem) {
                 Button("Add Audio Files…") { NotificationCenter.default.post(name: .openFiles, object: nil) }
                     .keyboardShortcut("o")
