@@ -107,18 +107,16 @@ struct SidebarView: View {
     @State private var collapsed: Set<UUID> = []
 
     var body: some View {
+        let unfiled = store.transcripts(inFolder: nil)
         List(selection: $model.selection) {
-            Section("Ask") {
-                Label("All Recordings", systemImage: "bubble.left.and.text.bubble.right")
+            Section {
+                Label("Ask All Recordings", systemImage: "bubble.left.and.text.bubble.right")
                     .tag(SidebarSelection.library)
-                    .accessibilityHint("Chat across every recording")
-            }
-
-            Section("Library") {
+                    .help("Chat with everything you've recorded")
                 Label("People", systemImage: "person.2.wave.2")
                     .badge(store.people.count)
                     .tag(SidebarSelection.people)
-                    .accessibilityHint("People kiku recognises by voice")
+                    .help("People kiku recognises by voice")
             }
 
             if !model.jobs.isEmpty {
@@ -129,61 +127,60 @@ struct SidebarView: View {
                 }
             }
 
-            Section {
-                ForEach(store.folders) { folder in
-                    folderRow(folder)
-                    if !collapsed.contains(folder.id) {
-                        ForEach(store.transcripts(inFolder: folder.id)) { t in
-                            RecordingRow(transcript: t)
-                                .padding(.leading, 18)
-                                .tag(SidebarSelection.transcript(t.id))
+            if !store.folders.isEmpty {
+                Section("Folders") {
+                    ForEach(store.folders) { folder in
+                        folderRow(folder)
+                        if !collapsed.contains(folder.id) {
+                            ForEach(store.transcripts(inFolder: folder.id)) { t in
+                                RecordingRow(transcript: t)
+                                    .padding(.leading, 18)
+                                    .tag(SidebarSelection.transcript(t.id))
+                            }
                         }
                     }
-                }
-                if store.folders.isEmpty {
-                    Text("Create folders to group recordings and chat with a whole folder.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                HStack {
-                    Text("Folders")
-                    Spacer()
-                    Button {
-                        newFolder()
-                    } label: {
-                        Image(systemName: "folder.badge.plus")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("New Folder")
-                    .accessibilityLabel("New Folder")
                 }
             }
 
-            Section {
-                ForEach(store.transcripts(inFolder: nil)) { t in
-                    RecordingRow(transcript: t)
-                        .tag(SidebarSelection.transcript(t.id))
+            if !unfiled.isEmpty {
+                Section {
+                    ForEach(unfiled) { t in
+                        RecordingRow(transcript: t)
+                            .tag(SidebarSelection.transcript(t.id))
+                            .dropDestination(for: String.self) { items, _ in
+                                handleDrop(items, into: nil)
+                            }
+                    }
+                } header: {
+                    Text(store.folders.isEmpty ? "Recordings" : "Not in a Folder")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                         .dropDestination(for: String.self) { items, _ in
                             handleDrop(items, into: nil)
                         }
+                        .help(store.folders.isEmpty ? "" : "Drop recordings here to take them out of their folder")
                 }
-                if store.transcripts.isEmpty {
-                    Text("Drop audio files here")
-                        .foregroundStyle(.secondary)
-                        .font(.callout)
-                }
-            } header: {
-                Text("Unfiled")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .dropDestination(for: String.self) { items, _ in
-                        handleDrop(items, into: nil)
-                    }
-                    .help("Drop recordings here to take them out of their folder")
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                HStack {
+                    Button {
+                        newFolder()
+                    } label: {
+                        Label("New Folder", systemImage: "folder.badge.plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Create a folder to group recordings, set their session type and chat with them together")
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .background(.bar)
+        }
     }
 
     private func folderRow(_ folder: Folder) -> some View {

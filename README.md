@@ -35,7 +35,7 @@ Your transcripts are also available outside the app:
 - **Chat at three levels:**
   - one recording, in a side panel;
   - a folder, which chats across every recording in it;
-  - **All Recordings**.
+  - **Ask All Recordings**, in the sidebar.
 
   Answers cite recording titles and timestamps. Chats and transcripts are saved in `~/Library/Application Support/kiku`.
 - **Accessible:**
