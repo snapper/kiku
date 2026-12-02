@@ -24,11 +24,11 @@ struct TranscriptView: View {
                     Divider()
                     UtteranceList(transcript: transcript, player: player, searchText: searchText)
                 }
-                .frame(minWidth: 420)
+                .frame(minWidth: 340)
 
                 if showChat {
                     ChatView(scope: .transcript(transcriptID))
-                        .frame(minWidth: 320, idealWidth: 380)
+                        .frame(minWidth: 280, idealWidth: 380)
                 }
             }
             .navigationTitle(transcript.title)

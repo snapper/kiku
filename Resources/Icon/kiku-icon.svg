@@ -1,38 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!-- kiku app icon, direction A3 "Voices bloom".
        Twelve folded-paper petals in three colour groups (one per speaker, sized like talk time),
-       on a black tile following the macOS icon grid: 824×824 body inset 100 px, ~22.4% corners.
-       Colours: tincrane brand main #9FD7F4, second #AECA64, accent #F58E57, fold #E6EAEE. -->
+       on a white tile (matching noren) following the macOS icon grid: 824×824 body inset 100 px, ~22.4% corners.
+       Colours: tincrane brand main #9FD7F4, second #AECA64, accent #F58E57; each petal's shaded
+       half is an explicit darker shade (not transparency, which would lighten on white);
+       centre in the brand text colour #2B2C2C. -->
   <defs>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000000" flood-opacity="0.32"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000000" flood-opacity="0.22"/>
     </filter>
   </defs>
 
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#050506" filter="url(#shadow)"/>
-  <!-- faint edge so the black tile still reads on a dark Dock -->
-  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#FFFFFF" filter="url(#shadow)"/>
+  <!-- faint edge so the white tile still reads on a light Dock -->
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#000000" stroke-opacity="0.10" stroke-width="2"/>
 
   <!-- flower: drawn on a 100×100 grid, centred in the body -->
   <g transform="translate(100 100) scale(8.24)">
     <g fill="#9FD7F4">
-      <g transform="rotate(0 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" opacity="0.62"/></g>
-      <g transform="rotate(30 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" opacity="0.62"/></g>
-      <g transform="rotate(60 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" opacity="0.62"/></g>
-      <g transform="rotate(90 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" opacity="0.62"/></g>
-      <g transform="rotate(120 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" opacity="0.62"/></g>
+      <g transform="rotate(0 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" fill="#638597"/></g>
+      <g transform="rotate(30 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" fill="#638597"/></g>
+      <g transform="rotate(60 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" fill="#638597"/></g>
+      <g transform="rotate(90 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" fill="#638597"/></g>
+      <g transform="rotate(120 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" fill="#638597"/></g>
     </g>
     <g fill="#AECA64">
-      <g transform="rotate(150 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" opacity="0.62"/></g>
-      <g transform="rotate(180 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" opacity="0.62"/></g>
-      <g transform="rotate(210 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" opacity="0.62"/></g>
-      <g transform="rotate(240 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" opacity="0.62"/></g>
+      <g transform="rotate(150 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" fill="#6C7D3E"/></g>
+      <g transform="rotate(180 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" fill="#6C7D3E"/></g>
+      <g transform="rotate(210 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" fill="#6C7D3E"/></g>
+      <g transform="rotate(240 50 50)"><polygon points="50,50 44.5,28 50,10"/><polygon points="50,50 55.5,28 50,10" fill="#6C7D3E"/></g>
     </g>
     <g fill="#F58E57">
-      <g transform="rotate(270 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" opacity="0.62"/></g>
-      <g transform="rotate(300 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" opacity="0.62"/></g>
-      <g transform="rotate(330 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" opacity="0.62"/></g>
+      <g transform="rotate(270 50 50)"><polygon points="50,50 44.5,28 50,16"/><polygon points="50,50 55.5,28 50,16" fill="#985836"/></g>
+      <g transform="rotate(300 50 50)"><polygon points="50,50 44.5,28 50,12"/><polygon points="50,50 55.5,28 50,12" fill="#985836"/></g>
+      <g transform="rotate(330 50 50)"><polygon points="50,50 44.5,28 50,18"/><polygon points="50,50 55.5,28 50,18" fill="#985836"/></g>
     </g>
-    <polygon points="50,44 56,50 50,56 44,50" fill="#E6EAEE"/>
+    <polygon points="50,44 56,50 50,56 44,50" fill="#2B2C2C"/>
   </g>
 </svg>

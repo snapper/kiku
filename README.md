@@ -171,7 +171,7 @@ Sources/
 Tests/KikuCoreTests/
 ```
 
-**App icon.** The master is `Resources/Icon/kiku-icon.svg`, direction A3 "Voices bloom": twelve folded-paper petals in the tincrane colours, one colour group per speaker.
+**App icon.** The master is `Resources/Icon/kiku-icon.svg`, direction A3 "Voices bloom": twelve folded-paper petals in the tincrane colours on a white tile (matching noren), one colour group per speaker.
 - `build-app.sh` compiles the PNGs in `Resources/AppIcon.iconset` into the app's `.icns`.
 - After editing the SVG, regenerate the PNGs with `node scripts/render-icon.mjs`. This needs Playwright.
 

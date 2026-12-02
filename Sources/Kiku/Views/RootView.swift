@@ -13,7 +13,7 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 220, ideal: 270)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 260)
         } detail: {
             detail
         }
@@ -368,10 +368,10 @@ struct FolderView: View {
                         }
                     }
                 }
-                .frame(minWidth: 380)
+                .frame(minWidth: 300)
 
                 ChatView(scope: .folder(folderID))
-                    .frame(minWidth: 320, idealWidth: 400)
+                    .frame(minWidth: 280, idealWidth: 400)
             }
             .navigationTitle(folder.name)
             .sheet(isPresented: $editingVocabulary) {
