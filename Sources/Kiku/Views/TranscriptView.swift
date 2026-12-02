@@ -348,18 +348,24 @@ struct SpeakerChip: View {
                 Text("Rename speaker").font(.headline)
                 TextField("Name", text: $draft)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 240)
+                    .frame(width: 260)
                     .onSubmit(commit)
                 Toggle("This is me", isOn: Binding(get: { isMe }, set: { _ in toggleMe() }))
                     .help("Personal coaching in Insights is based on this speaker")
                 HStack {
-                    removeControl
                     Spacer()
                     Button("Cancel") { editing = false }
-                    Button("Save", action: commit).keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save", action: commit)
+                        .keyboardShortcut(.defaultAction)
+                }
+                if canRemove {
+                    Divider()
+                    removeControl
                 }
             }
             .padding()
+            .frame(width: 292)
         }
         .contextMenu {
             Button("Rename…") {
@@ -375,33 +381,45 @@ struct SpeakerChip: View {
                     store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
                 }
             }
+            Divider()
             Menu("Merge Into") {
                 ForEach(others) { other in
                     Button(other.name) { remove(reassigningTo: other.id) }
                 }
             }
             .disabled(!canRemove)
-            Divider()
-            removeControl
+            if lines == 0 {
+                Button("Remove Speaker", role: .destructive) { remove(reassigningTo: nil) }
+                    .disabled(!canRemove)
+            }
         }
     }
 
-    /// An empty speaker (e.g. one just added with +) is removed outright. A speaker with lines
-    /// can only be removed by choosing who takes over those lines, so nothing is ever lost.
+    /// Less prominent actions under the divider in the popover. An empty speaker (e.g. one just
+    /// added with +) can simply be removed; a speaker with lines is merged into someone else, so
+    /// no lines are ever lost.
     @ViewBuilder
     private var removeControl: some View {
         if lines == 0 {
             Button("Remove Speaker", role: .destructive) { remove(reassigningTo: nil) }
-                .disabled(!canRemove)
-                .help(canRemove ? "This speaker has no lines" : "A transcript needs at least one speaker")
+                .buttonStyle(.link)
+                .help("This speaker has no lines")
         } else {
-            Menu("Remove, Moving \(lines) Line\(lines == 1 ? "" : "s") To") {
-                ForEach(others) { other in
-                    Button(other.name) { remove(reassigningTo: other.id) }
+            VStack(alignment: .leading, spacing: 3) {
+                Menu {
+                    ForEach(others) { other in
+                        Button(other.name) { remove(reassigningTo: other.id) }
+                    }
+                } label: {
+                    Text("Merge into another speaker")
                 }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                Text("Moves \(lines) line\(lines == 1 ? "" : "s") to the speaker you choose. Use it when one person was split in two.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .disabled(!canRemove)
-            .fixedSize()
         }
     }
 
