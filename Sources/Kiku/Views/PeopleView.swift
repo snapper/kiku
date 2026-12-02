@@ -3,17 +3,39 @@ import SwiftUI
 
 /// People kiku recognises by voice: rename, mark yourself, see their recordings, or forget them.
 ///
-/// Built only from pieces used elsewhere in the app (a scrolling stack of rows, plain alerts, a
-/// setting read directly from UserDefaults) after the first version blanked the whole window.
+/// Opening this screen blanked the whole window on macOS 27 with nothing logged. This version
+/// has no alerts (rename/forget use sheets, as the folder vocabulary editor does) and a hidden
+/// switch for narrowing it down:
+///
+///     defaults write com.tincrane.kiku debugPeopleVariant -int 1   # a single line of text
+///     defaults write com.tincrane.kiku debugPeopleVariant -int 2   # full screen, no sheets
+///     defaults delete com.tincrane.kiku debugPeopleVariant         # normal
 struct PeopleView: View {
+    @AppStorage("debugPeopleVariant") private var variant = 0
+
+    var body: some View {
+        switch variant {
+        case 1:
+            Text("People (test variant 1: plain text)")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("People")
+        case 2:
+            PeopleContent(allowsActions: false)
+        default:
+            PeopleContent(allowsActions: true)
+        }
+    }
+}
+
+private struct PeopleContent: View {
     @EnvironmentObject private var store: TranscriptStore
     @EnvironmentObject private var model: AppModel
+    let allowsActions: Bool
 
     /// Read straight from UserDefaults (same key the store uses), not through the store.
     @AppStorage("recogniseVoices") private var recogniseVoices = true
 
     @State private var renaming: Person?
-    @State private var draftName = ""
     @State private var forgetting: Person?
     @State private var forgettingAll = false
 
@@ -25,6 +47,30 @@ struct PeopleView: View {
     }
 
     var body: some View {
+        content
+            .navigationTitle("People")
+            .sheet(item: $renaming) { person in
+                RenamePersonSheet(person: person) { newName in
+                    store.renamePerson(person.id, to: newName)
+                }
+            }
+            .sheet(item: $forgetting) { person in
+                ConfirmSheet(
+                    title: "Forget \(person.name)'s voice?",
+                    message: "Deletes their voiceprints. Their name stays in existing transcripts, but kiku won't recognise them any more.",
+                    action: "Forget Voice"
+                ) { store.forgetPerson(person.id) }
+            }
+            .sheet(isPresented: $forgettingAll) {
+                ConfirmSheet(
+                    title: "Forget every voice?",
+                    message: "Deletes all voiceprints. Names in transcripts stay.",
+                    action: "Forget All Voices"
+                ) { store.forgetAllVoices() }
+            }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -66,10 +112,8 @@ struct PeopleView: View {
                             PersonRow(
                                 person: person,
                                 recordings: store.recordings(of: person.id),
-                                onRename: {
-                                    draftName = person.name
-                                    renaming = person
-                                },
+                                allowsActions: allowsActions,
+                                onRename: { renaming = person },
                                 onToggleMe: { store.setPersonIsMe(person.id, !person.isMe) },
                                 onOpen: { model.selection = .transcript($0) },
                                 onForget: { forgetting = person })
@@ -78,39 +122,15 @@ struct PeopleView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                Divider()
-                HStack {
-                    Spacer()
-                    Button("Forget All Voices…") { forgettingAll = true }
+                if allowsActions {
+                    Divider()
+                    HStack {
+                        Spacer()
+                        Button("Forget All Voices…") { forgettingAll = true }
+                    }
+                    .padding(12)
                 }
-                .padding(12)
             }
-        }
-        .navigationTitle("People")
-        .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $draftName)
-            Button("Rename") {
-                if let p = renaming { store.renamePerson(p.id, to: draftName) }
-                renaming = nil
-            }
-            Button("Cancel", role: .cancel) { renaming = nil }
-        } message: {
-            Text("Updates their name in every recording where their voice is linked.")
-        }
-        .alert("Forget \(forgetting?.name ?? "")'s voice?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } })) {
-            Button("Forget Voice", role: .destructive) {
-                if let p = forgetting { store.forgetPerson(p.id) }
-                forgetting = nil
-            }
-            Button("Cancel", role: .cancel) { forgetting = nil }
-        } message: {
-            Text("Deletes their voiceprints. Their name stays in existing transcripts, but kiku won't recognise them any more.")
-        }
-        .alert("Forget every voice?", isPresented: $forgettingAll) {
-            Button("Forget All Voices", role: .destructive) { store.forgetAllVoices() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Deletes all voiceprints. Names in transcripts stay.")
         }
     }
 }
@@ -118,6 +138,7 @@ struct PeopleView: View {
 private struct PersonRow: View {
     let person: Person
     let recordings: [Transcript]
+    let allowsActions: Bool
     let onRename: () -> Void
     let onToggleMe: () -> Void
     let onOpen: (UUID) -> Void
@@ -153,24 +174,88 @@ private struct PersonRow: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Menu {
-                Button("Rename…", action: onRename)
-                Button(person.isMe ? "This Is Not Me" : "This Is Me", action: onToggleMe)
-                if !recordings.isEmpty {
-                    Menu("Open Recording") {
-                        ForEach(recordings.sorted { $0.createdAt > $1.createdAt }) { t in
-                            Button(t.title) { onOpen(t.id) }
+            if allowsActions {
+                Menu {
+                    Button("Rename…", action: onRename)
+                    Button(person.isMe ? "This Is Not Me" : "This Is Me", action: onToggleMe)
+                    if !recordings.isEmpty {
+                        Menu("Open Recording") {
+                            ForEach(recordings.sorted { $0.createdAt > $1.createdAt }) { t in
+                                Button(t.title) { onOpen(t.id) }
+                            }
                         }
                     }
+                    Divider()
+                    Button("Forget Voice…", role: .destructive, action: onForget)
+                } label: {
+                    Label("Actions", systemImage: "ellipsis.circle")
                 }
-                Divider()
-                Button("Forget Voice…", role: .destructive, action: onForget)
-            } label: {
-                Label("Actions", systemImage: "ellipsis.circle")
+                .fixedSize()
+                .help("Actions for \(person.name)")
             }
-            .fixedSize()
-            .help("Actions for \(person.name)")
         }
         .padding(.vertical, 8)
+    }
+}
+
+private struct RenamePersonSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let person: Person
+    let onSave: (String) -> Void
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Rename \(person.name)").font(.headline)
+            Text("Updates their name in every recording where their voice is linked.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Rename", action: save)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+        .onAppear { name = person.name }
+    }
+
+    private func save() {
+        onSave(name)
+        dismiss()
+    }
+}
+
+private struct ConfirmSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let message: String
+    let action: String
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(action, role: .destructive) {
+                    onConfirm()
+                    dismiss()
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
     }
 }
