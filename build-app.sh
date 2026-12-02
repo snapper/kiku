@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # Builds kiku.app into ./build (Apple silicon, release, ad-hoc signed).
+#   ./build-app.sh            build only
+#   ./build-app.sh --install  build, then replace /Applications/kiku.app and launch it
 set -euo pipefail
 cd "$(dirname "$0")"
+
+INSTALL=0
+for arg in "$@"; do
+  case "$arg" in
+    --install) INSTALL=1 ;;
+    *) echo "Unknown option: $arg (use --install)" >&2; exit 2 ;;
+  esac
+done
 
 # Folders from before the rename (SpeakerScribe → kiku). They only appear if a newer copy was
 # unpacked over an older folder, and their duplicate code breaks the build in confusing ways.
@@ -51,6 +61,21 @@ codesign --force --deep --sign - "$APP"
 touch "$APP"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 [[ -x "$LSREGISTER" ]] && "$LSREGISTER" -f "$APP" >/dev/null 2>&1 || true
+if (( INSTALL )); then
+  DEST="/Applications/kiku.app"
+  if pgrep -xq Kiku; then
+    echo "Quitting the running kiku…"
+    osascript -e 'tell application id "com.tincrane.kiku" to quit' >/dev/null 2>&1 || true
+    for _ in {1..20}; do pgrep -xq Kiku || break; sleep 0.25; done
+  fi
+  rm -rf "$DEST"
+  cp -R "$APP" "$DEST"
+  [[ -x "$LSREGISTER" ]] && "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
+  echo "Installed $DEST (version $CODE_VERSION)"
+  open "$DEST"
+  exit 0
+fi
+
 if pgrep -xq Kiku; then
   echo "Note: kiku is still running. Quit it (⌘Q) before opening the new build, or you'll see the old one."
 fi

@@ -138,9 +138,8 @@ Nothing is merged or overwritten: if kiku already has data, the old copy is left
 ## Build & run
 
 ```bash
-git clone <this repo> && cd kiku
-./build-app.sh            # builds build/kiku.app (release, ad-hoc signed)
-open build/kiku.app
+git clone https://github.com/snapper/kiku.git && cd kiku
+./build-app.sh --install  # builds, installs to /Applications/kiku.app and launches it
 ```
 
 To run the unit tests (alignment, editing, export, Markdown mirror, MCP tools), use `swift test`.
