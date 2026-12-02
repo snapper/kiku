@@ -49,6 +49,9 @@ struct RootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openFiles)) { _ in showImporter = true }
+        .onChange(of: model.selection) { _, new in
+            AppLog.info("ui", "selected \(Self.describe(new))")
+        }
         .onChange(of: model.folderBeingRenamed) { _, id in
             folderNameDraft = id.flatMap { store.folder($0)?.name } ?? ""
         }
@@ -65,6 +68,18 @@ struct RootView: View {
                 model.folderBeingRenamed = nil
             }
             Button("Cancel", role: .cancel) { model.folderBeingRenamed = nil }
+        }
+    }
+
+    /// For the log: what is selected, without names.
+    static func describe(_ s: SidebarSelection?) -> String {
+        switch s {
+        case .library: return "Ask All Recordings"
+        case .people: return "People"
+        case .folder: return "a folder"
+        case .transcript: return "a recording"
+        case .job: return "a job"
+        case nil: return "nothing"
         }
     }
 

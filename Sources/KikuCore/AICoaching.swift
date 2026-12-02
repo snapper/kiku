@@ -37,8 +37,13 @@ public struct AIDebrief: Codable, Hashable, Sendable {
 
 public enum MoodLabel: String, Codable, CaseIterable, Sendable {
     case enthusiasm, agreement, neutral, confusion, concern, frustration
+    /// Apple's safety filter declined to read this section, so it has no label.
+    case skipped
 
-    public var label: String { rawValue.capitalized }
+    public var label: String { self == .skipped ? "Not labelled" : rawValue.capitalized }
+
+    /// The labels the model may choose from.
+    public static var choices: [MoodLabel] { allCases.filter { $0 != .skipped } }
 }
 
 /// The mood of one section of the conversation, labelled by the on-device model.
@@ -77,8 +82,10 @@ public enum AICoachingPrompt {
 
     public static let moodInstructions = """
         You read one section of a recorded conversation and judge its overall mood from what people \
-        say and how they respond to each other. Choose the single best label. Use "neutral" for \
-        ordinary, matter-of-fact discussion. Base your judgement only on the text given.
+        say and how they respond to each other. Choose the single best label from: enthusiasm, \
+        agreement, neutral, confusion, concern, frustration. Use "neutral" for ordinary, \
+        matter-of-fact discussion. Base your judgement only on the text given. Reply with one line \
+        in exactly this form: label: one short sentence saying who and about what.
         """
 
     /// The debrief prompt: who's being coached, key metrics, rule-based observations, and short
@@ -142,7 +149,7 @@ public enum AICoachingPrompt {
     }
 
     /// Splits the transcript into at most `maxSections` sections of a size the model can read.
-    public static func moodSections(_ t: Transcript, maxSections: Int = 20, maxChars: Int = 2_500)
+    public static func moodSections(_ t: Transcript, maxSections: Int = 12, maxChars: Int = 2_500)
         -> [(start: Double, end: Double, text: String)]
     {
         guard !t.utterances.isEmpty else { return [] }
@@ -170,7 +177,24 @@ public enum AICoachingPrompt {
     }
 
     public static func moodPrompt(section text: String, sessionType: SessionType) -> String {
-        "This is part of a \(sessionType.label.lowercased()).\n\nSection:\n\(text)\n\nWhat is its overall mood?"
+        "This is part of a \(sessionType.label.lowercased()).\n\nSection:\n\(text)\n\nWhat is its overall mood? Answer as \"label: reason\"."
+    }
+
+    /// Reads a "label: reason" reply. Finds the label even with extra words, capitals or markup
+    /// around it; falls back to neutral (keeping the reply as the reason) if none is named.
+    public static func parseMood(_ reply: String) -> (MoodLabel, String) {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = text.lowercased()
+        // The label the reply names first.
+        let found = MoodLabel.choices
+            .compactMap { label in lower.range(of: label.rawValue).map { (label, $0.lowerBound) } }
+            .min { $0.1 < $1.1 }
+        var reason = text
+        if let colon = text.firstIndex(of: ":"), text.distance(from: text.startIndex, to: colon) <= 20 {
+            reason = String(text[text.index(after: colon)...])
+        }
+        reason = reason.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "*-\"")))
+        return (found?.0 ?? .neutral, String(reason.prefix(240)))
     }
 
     /// Lines of the transcript overlapping `window`, trimmed to `maxChars`.

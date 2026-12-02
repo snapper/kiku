@@ -164,6 +164,7 @@ struct SettingsView: View {
                 Button("Show Library Folder") {
                     NSWorkspace.shared.open(LibraryPaths.root)
                 }
+                Button("Show kiku Log") { AppLog.revealInFinder() }
             }
 
             Section("About") {

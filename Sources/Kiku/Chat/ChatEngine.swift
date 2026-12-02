@@ -68,6 +68,9 @@ final class ChatEngine {
     // MARK: - Answering
 
     func answer(question: String, history: [ChatMessage]) async throws -> String {
+        let started = Date()
+        AppLog.info("chat", "question (\(question.count) chars) over \(transcripts.count) recording(s)")
+        defer { AppLog.info("chat", "answer total: \(AppLog.seconds(since: started))") }
         do {
             return try await answer(question: question, history: history, budget: contextBudget)
         } catch LLMError.contextTooLarge {
@@ -174,11 +177,16 @@ final class ChatEngine {
         var notes: [String] = []
         for (i, section) in sections.enumerated() {
             await status("Reading “\(t.title)” — part \(i + 1) of \(sections.count)…")
-            let note = try await generate(
-                instructions: Self.notesInstructions,
-                prompt: "\(header(t))\nSection \(i + 1) of \(sections.count):\n\n\(section.joined(separator: "\n"))"
-            )
-            notes.append("Part \(i + 1): " + note)
+            do {
+                let note = try await generate(
+                    instructions: Self.notesInstructions,
+                    prompt: "\(header(t))\nSection \(i + 1) of \(sections.count):\n\n\(section.joined(separator: "\n"))"
+                )
+                notes.append("Part \(i + 1): " + note)
+            } catch LLMError.blocked {
+                AppLog.warn("chat", "notes for part \(i + 1)/\(sections.count) refused by the safety filter; skipped")
+                notes.append("Part \(i + 1): (not available: Apple's safety filter declined to read this part)")
+            }
         }
         transcripts[idx].sectionNotes = notes
         return notes
@@ -240,7 +248,9 @@ final class ChatEngine {
     private func generate(instructions: String, prompt: String) async throws -> String {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
-            return try await FoundationModelsBackend.generate(instructions: instructions, prompt: prompt)
+            return try await AppLog.timed("chat", "model call (\(prompt.count) chars)") {
+                try await FoundationModelsBackend.generate(instructions: instructions, prompt: prompt)
+            }
         }
         #endif
         throw LLMError.unavailable("On-device chat requires macOS 26 or later.")
@@ -295,21 +305,14 @@ enum FoundationModelsBackend {
     }
 
     static func generate(instructions: String, prompt: String) async throws -> String {
-        // A fresh session per request: we manage context ourselves, so the transcript of
-        // previous turns never accumulates past the model's context window.
-        let session = LanguageModelSession(instructions: instructions)
+        // Permissive guardrails: chat transforms the user's own transcripts (notes, answers),
+        // which the default filter often refuses as "likely to be unsafe".
+        let session = OnDeviceModel.session(instructions: instructions, permissive: true)
         do {
             let response = try await session.respond(to: prompt)
             return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch let error as LanguageModelSession.GenerationError {
-            switch error {
-            case .exceededContextWindowSize:
-                throw LLMError.contextTooLarge
-            case .guardrailViolation:
-                throw LLMError.blocked
-            default:
-                throw LLMError.failed(error.localizedDescription)
-            }
+        } catch {
+            throw OnDeviceModel.map(error)
         }
     }
 }

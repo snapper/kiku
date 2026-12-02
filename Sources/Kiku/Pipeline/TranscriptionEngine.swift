@@ -106,7 +106,9 @@ final class TranscriptionEngine: @unchecked Sendable {
     ) async throws -> Transcript {
         // 1. Models
         let model = requested.isSupported ? requested : .multilingual
-        let asr = try await asrManager(for: model, progress: progress)
+        let started = Date()
+        AppLog.info("transcribe", "start (\(url.pathExtension), model \(model.modelName), vocabulary \(vocabulary.count) terms)")
+        let asr = try await AppLog.timed("transcribe", "load speech model") { try await asrManager(for: model, progress: progress) }
 
         progress(.preparingModels("Loading speaker models…", nil))
         var config = OfflineDiarizerConfig(
@@ -127,18 +129,19 @@ final class TranscriptionEngine: @unchecked Sendable {
             c.computeUnits = .all
             mlConfig = c
         }
-        try await diarizer.prepareModels(configuration: mlConfig)
+        try await AppLog.timed("transcribe", "load speaker models") { try await diarizer.prepareModels(configuration: mlConfig) }
         try Task.checkCancellation()
 
         // 2. Audio
         progress(.decodingAudio)
-        let samples = try await AudioLoader.loadSamples(from: url)
+        let samples = try await AppLog.timed("transcribe", "decode audio") { try await AudioLoader.loadSamples(from: url) }
         let duration = Double(samples.count) / AudioLoader.sampleRate
         try Task.checkCancellation()
 
         // 3. Speech recognition with token timings
         progress(.transcribing(nil))
-        let asrResult = try await runASR(asr, samples: samples, progress: progress)
+        AppLog.info("transcribe", "audio length \(TimeFormat.duration(Double(samples.count) / AudioLoader.sampleRate))")
+        let asrResult = try await AppLog.timed("transcribe", "speech recognition") { try await runASR(asr, samples: samples, progress: progress) }
         var words = buildWordTimings(from: asrResult.tokenTimings ?? []).map {
             Word(text: $0.word, start: $0.startTime, end: $0.endTime)
         }
@@ -160,9 +163,11 @@ final class TranscriptionEngine: @unchecked Sendable {
 
         // 4. Speaker diarization
         progress(.identifyingSpeakers(nil))
+        let diarStarted = Date()
         let diarResult = try await diarizer.process(audio: samples) { done, total in
             progress(.identifyingSpeakers(total > 0 ? Double(done) / Double(total) : nil))
         }
+        AppLog.info("transcribe", "speaker identification: \(AppLog.seconds(since: diarStarted)), \(diarResult.segments.count) segments")
         let spans = diarResult.segments.map {
             SpeakerSpan(
                 speaker: $0.speakerId,
@@ -205,6 +210,7 @@ final class TranscriptionEngine: @unchecked Sendable {
             utterances: utterances,
             vocabularyCorrections: vocabulary.isEmpty ? nil : corrections
         )
+        AppLog.info("transcribe", "done: \(speakers.count) speakers, \(utterances.count) lines, \(voiceprints.count) voiceprints, total \(AppLog.seconds(since: started))")
         transcript.recordedAt = RecordingDate.guess(
             fileName: url.lastPathComponent, created: fileDates.created, modified: fileDates.modified)
         return transcript

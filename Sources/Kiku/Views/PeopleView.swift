@@ -14,6 +14,15 @@ struct PeopleView: View {
     @AppStorage("debugPeopleVariant") private var variant = 0
 
     var body: some View {
+        Group {
+            variantView
+        }
+        .onAppear { AppLog.info("people", "People screen appeared (variant \(variant))") }
+        .onDisappear { AppLog.info("people", "People screen disappeared") }
+    }
+
+    @ViewBuilder
+    private var variantView: some View {
         switch variant {
         case 1:
             Text("People (test variant 1: plain text)")
@@ -47,6 +56,7 @@ private struct PeopleContent: View {
     }
 
     var body: some View {
+        let _ = AppLog.info("people", "drawing People content: \(store.people.count) people, actions \(allowsActions)")
         content
             .navigationTitle("People")
             .sheet(item: $renaming) { person in

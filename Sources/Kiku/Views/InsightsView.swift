@@ -61,9 +61,12 @@ struct InsightsView: View {
         }
         .task(id: analysisKey) {
             let t = transcript, type = sessionType, me = meKey, corpus = store.transcripts
+            AICoach.prewarm()
+            let started = Date()
             insights = await Task.detached(priority: .userInitiated) {
                 InsightsEngine.analyze(t, sessionType: type, meKey: me, corpus: corpus)
             }.value
+            AppLog.info("insights", "analysed \(t.utterances.count) lines: \(AppLog.seconds(since: started))")
         }
     }
 }
@@ -687,6 +690,7 @@ private struct MoodList: View {
         case .confusion: return "questionmark.circle"
         case .concern: return "exclamationmark.triangle"
         case .frustration: return "bolt"
+        case .skipped: return "eye.slash"
         }
     }
 

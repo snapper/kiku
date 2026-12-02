@@ -37,9 +37,9 @@ final class AICoachingTests: XCTestCase {
 
     func testMoodSectionsAreBoundedAndOrdered() {
         let t = longTranscript(minutes: 90)
-        let sections = AICoachingPrompt.moodSections(t, maxSections: 20, maxChars: 2_500)
+        let sections = AICoachingPrompt.moodSections(t, maxSections: 12, maxChars: 2_500)
         XCTAssertFalse(sections.isEmpty)
-        XCTAssertLessThanOrEqual(sections.count, 22, "about maxSections (rounding can add one or two)")
+        XCTAssertLessThanOrEqual(sections.count, 14, "about maxSections (rounding can add one or two)")
         XCTAssertTrue(sections.allSatisfy { $0.text.count <= 2_600 })
         XCTAssertEqual(sections.map(\.start), sections.map(\.start).sorted())
     }
@@ -80,5 +80,16 @@ final class AICoachingTests: XCTestCase {
         let tolerant = try LibraryCoding.decoder().decode(Transcript.self, from: Data(json.utf8))
         XCTAssertNil(tolerant.aiDebrief)
         XCTAssertNil(tolerant.aiMoods)
+    }
+
+    func testParseMood() {
+        XCTAssertEqual(AICoachingPrompt.parseMood("concern: Ana worries the budget is too tight.").0, .concern)
+        XCTAssertEqual(AICoachingPrompt.parseMood("concern: Ana worries the budget is too tight.").1, "Ana worries the budget is too tight.")
+        XCTAssertEqual(AICoachingPrompt.parseMood("**Enthusiasm**: everyone loves the new plan").0, .enthusiasm)
+        XCTAssertEqual(AICoachingPrompt.parseMood("Mostly agreement, with some confusion about dates.").0, .agreement, "the first label named wins")
+        let none = AICoachingPrompt.parseMood("They talk about lunch.")
+        XCTAssertEqual(none.0, .neutral)
+        XCTAssertEqual(none.1, "They talk about lunch.")
+        XCTAssertFalse(MoodLabel.choices.contains(.skipped))
     }
 }

@@ -59,9 +59,11 @@ struct TrendsView: View {
         }
         .task(id: analysisKey) {
             let ts = recordings, f = folder, name = model.myName, me = mePersonID
+            let started = Date()
             trends = await Task.detached(priority: .userInitiated) {
                 TrendsEngine.compute(ts, folder: f, myName: name, mePersonID: me)
             }.value
+            AppLog.info("trends", "computed over \(ts.count) recordings: \(AppLog.seconds(since: started))")
         }
     }
 }

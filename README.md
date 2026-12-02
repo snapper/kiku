@@ -303,6 +303,21 @@ Kubernetes
 
 **Existing recordings:** use **Share → Re-transcribe with Current Settings** on a recording, or **Save & Re-transcribe Folder** in a folder's vocabulary sheet. The recording keeps its title, folder and chat, and speaker names are carried over by matching speakers on time overlap.
 
+## Log file
+
+kiku writes a log to `~/Library/Logs/kiku/kiku.log`. Open it with **Help → Show kiku Log**, or from **Settings → Storage**.
+
+- **What's in it:** each step and how long it took (transcription stages, every on-device model call, chat steps, Insights and Trends), plus warnings such as a section refused by Apple's safety filter.
+- **What's not in it:** transcript text. It records only sizes, counts and timings.
+- **Size:** when it passes 5 MB it rolls over, and the previous file is kept as `kiku.old.log`.
+
+## Apple's safety filter
+
+Apple's on-device model checks its input and sometimes refuses with "Detected content likely to be unsafe", even for ordinary meetings.
+
+- Chat and mood labels use Apple's more permissive setting for transforming the user's own text. If a section is still refused, it's marked **Not labelled**, or left out of chat notes, and the rest carries on.
+- The structured AI debrief can't use that setting. If Apple refuses it, kiku falls back to a plain-text debrief.
+
 ## Tuning tips
 
 - **One person shows up as two speakers:** merge them in the UI, or raise *Speaker separation* toward "Fewer" in Settings.

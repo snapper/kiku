@@ -115,7 +115,10 @@ struct TranscriptView: View {
                     .help("Chat with this recording")
                 }
             }
-            .onAppear { player.load(transcript.sourceURL) }
+            .onAppear {
+                player.load(transcript.sourceURL)
+                AICoach.prewarm()  // so the first chat question or AI coaching isn't slow
+            }
             .onDisappear { player.stop() }
         }
     }

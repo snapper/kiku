@@ -12,17 +12,35 @@ import FoundationModels
 /// section. Availability is the same as chat (`ChatEngine.availability`).
 enum AICoach {
 
-    /// Writes the debrief. Retries with less context if the prompt is too big for the model.
+    /// Load the model ahead of the first request (call when a recording opens).
+    static func prewarm() {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) { OnDeviceModel.prewarm() }
+        #endif
+    }
+
+    /// Writes the debrief. Retries with less context if the prompt is too big for the model, and
+    /// falls back to a plain-text debrief if Apple's safety filter refuses the structured one.
     static func debrief(for t: KikuCore.Transcript, insights: SessionInsights) async throws -> AIDebrief {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
+            let started = Date()
+            defer { AppLog.info("coach", "debrief total: \(AppLog.seconds(since: started))") }
             for budget in [6_000, 3_500] {
+                let prompt = AICoachingPrompt.debriefPrompt(t, insights, budget: budget)
                 do {
-                    let prompt = AICoachingPrompt.debriefPrompt(t, insights, budget: budget)
-                    let generated = try await AICoachBackend.debrief(prompt: prompt)
+                    let generated = try await AppLog.timed("coach", "debrief (structured, \(prompt.count) chars)") {
+                        try await AICoachBackend.debrief(prompt: prompt)
+                    }
                     return AICoachBackend.convert(generated, transcript: t)
                 } catch LLMError.contextTooLarge {
                     continue
+                } catch LLMError.blocked {
+                    AppLog.warn("coach", "structured debrief refused by the safety filter; retrying as plain text")
+                    let text = try await AppLog.timed("coach", "debrief (plain text, \(prompt.count) chars)") {
+                        try await AICoachBackend.plainDebrief(prompt: prompt)
+                    }
+                    return AIDebrief(summary: text, strengths: [], improvements: [], tryNext: "")
                 }
             }
             throw LLMError.contextTooLarge
@@ -31,7 +49,8 @@ enum AICoach {
         throw LLMError.unavailable("AI coaching needs macOS 26 or later with Apple Intelligence.")
     }
 
-    /// Labels the mood of each section. `progress(done, total)` is called on the main actor.
+    /// Labels the mood of each section. A section the safety filter refuses is marked
+    /// "Not labelled" and the rest carry on. `progress(done, total)` runs on the main actor.
     static func moods(
         for t: KikuCore.Transcript, sessionType: SessionType,
         progress: @escaping @MainActor (Int, Int) -> Void
@@ -39,15 +58,29 @@ enum AICoach {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let sections = AICoachingPrompt.moodSections(t)
+            let started = Date()
+            AppLog.info("coach", "mood labelling: \(sections.count) sections")
             var out: [MoodSection] = []
+            var skipped = 0
             for (n, section) in sections.enumerated() {
                 try Task.checkCancellation()
                 await progress(n, sections.count)
                 let prompt = AICoachingPrompt.moodPrompt(section: section.text, sessionType: sessionType)
-                let (mood, note) = try await AICoachBackend.mood(prompt: prompt)
-                out.append(MoodSection(start: section.start, end: section.end, mood: mood, note: note))
+                do {
+                    let reply = try await AppLog.timed("coach", "mood section \(n + 1)/\(sections.count) (\(prompt.count) chars)") {
+                        try await AICoachBackend.mood(prompt: prompt)
+                    }
+                    let (mood, note) = AICoachingPrompt.parseMood(reply)
+                    out.append(MoodSection(start: section.start, end: section.end, mood: mood, note: note))
+                } catch LLMError.blocked {
+                    skipped += 1
+                    out.append(MoodSection(
+                        start: section.start, end: section.end, mood: .skipped,
+                        note: "Apple's safety filter declined to read this part."))
+                }
             }
             await progress(sections.count, sections.count)
+            AppLog.info("coach", "mood labelling total: \(AppLog.seconds(since: started)), \(skipped) section(s) not labelled")
             return out
         }
         #endif
@@ -84,40 +117,37 @@ struct GeneratedDebrief {
 }
 
 @available(macOS 26.0, *)
-@Generable
-enum GeneratedMood {
-    case enthusiasm, agreement, neutral, confusion, concern, frustration
-}
-
-@available(macOS 26.0, *)
-@Generable
-struct GeneratedMoodResult {
-    @Guide(description: "The overall mood of this section of the conversation.")
-    var mood: GeneratedMood
-    @Guide(description: "One short sentence explaining the mood: who, and about what.")
-    var note: String
-}
-
-@available(macOS 26.0, *)
 enum AICoachBackend {
+    /// Structured debrief (guided generation uses Apple's default guardrails).
     static func debrief(prompt: String) async throws -> GeneratedDebrief {
-        let session = LanguageModelSession(instructions: AICoachingPrompt.debriefInstructions)
-        return try await run { try await session.respond(to: prompt, generating: GeneratedDebrief.self).content }
+        let session = OnDeviceModel.session(instructions: AICoachingPrompt.debriefInstructions, permissive: false)
+        do {
+            return try await session.respond(to: prompt, generating: GeneratedDebrief.self).content
+        } catch {
+            throw OnDeviceModel.map(error)
+        }
     }
 
-    static func mood(prompt: String) async throws -> (MoodLabel, String) {
-        let session = LanguageModelSession(instructions: AICoachingPrompt.moodInstructions)
-        let result = try await run { try await session.respond(to: prompt, generating: GeneratedMoodResult.self).content }
-        let label: MoodLabel
-        switch result.mood {
-        case .enthusiasm: label = .enthusiasm
-        case .agreement: label = .agreement
-        case .neutral: label = .neutral
-        case .confusion: label = .confusion
-        case .concern: label = .concern
-        case .frustration: label = .frustration
+    /// Plain-text debrief under the permissive guardrails, used when the structured one is refused.
+    static func plainDebrief(prompt: String) async throws -> String {
+        let session = OnDeviceModel.session(instructions: AICoachingPrompt.debriefInstructions, permissive: true)
+        do {
+            let instructions = "\n\nWrite it as a short paragraph, then “Went well:”, “To work on:” and “Try next time:” sections with brief bullet points."
+            return try await session.respond(to: prompt + instructions).content
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            throw OnDeviceModel.map(error)
         }
-        return (label, result.note.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// One "label: reason" line, under the permissive guardrails (they apply to plain text).
+    static func mood(prompt: String) async throws -> String {
+        let session = OnDeviceModel.session(instructions: AICoachingPrompt.moodInstructions, permissive: true)
+        do {
+            return try await session.respond(to: prompt).content
+        } catch {
+            throw OnDeviceModel.map(error)
+        }
     }
 
     /// Converts model output to the stored form, keeping only quotes that really are in the
@@ -135,18 +165,6 @@ enum AICoachBackend {
             strengths: g.strengths.prefix(4).map(point),
             improvements: g.improvements.prefix(4).map(point),
             tryNext: g.tryNext.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    private static func run<T>(_ body: () async throws -> T) async throws -> T {
-        do {
-            return try await body()
-        } catch let error as LanguageModelSession.GenerationError {
-            switch error {
-            case .exceededContextWindowSize: throw LLMError.contextTooLarge
-            case .guardrailViolation: throw LLMError.blocked
-            default: throw LLMError.failed(error.localizedDescription)
-            }
-        }
     }
 }
 

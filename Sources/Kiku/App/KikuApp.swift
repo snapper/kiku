@@ -9,6 +9,7 @@ struct KikuApp: App {
     @StateObject private var model: AppModel
 
     init() {
+        AppLog.info("app", "kiku \(AppInfo.version) launched on \(ProcessInfo.processInfo.operatingSystemVersionString)")
         // Must run before anything reads settings or the library.
         AppMigration.runIfNeeded()
         let store = TranscriptStore()
@@ -28,6 +29,9 @@ struct KikuApp: App {
         }
         .commands {
             // Navigation that works even if the sidebar can't be used.
+            CommandGroup(after: .help) {
+                Button("Show kiku Log") { AppLog.revealInFinder() }
+            }
             CommandGroup(after: .sidebar) {
                 Button("Ask All Recordings") { model.selection = .library }
                     .keyboardShortcut("1")
