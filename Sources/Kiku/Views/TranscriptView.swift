@@ -478,10 +478,10 @@ struct UtteranceList: View {
                         utterance: u,
                         speaker: transcript.speaker(u.speakerKey),
                         isActive: player.isPlaying && player.currentTime >= u.start && player.currentTime < u.end,
-                        onPlay: { player.play(from: u.start) }
+                        onPlay: { player.jump(to: u.start) }
                     )
                     .contextMenu {
-                        Button("Play From Here") { player.play(from: u.start) }
+                        Button("Play From Here") { player.jump(to: u.start) }
                         Button("Copy Text") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(u.text, forType: .string)

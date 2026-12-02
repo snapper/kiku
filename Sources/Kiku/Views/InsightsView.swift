@@ -182,7 +182,7 @@ private struct CoachingCard: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(tip.title).fontWeight(.medium)
                             if let at = tip.at {
-                                Button("at \(TimeFormat.clock(at))") { player.play(from: at) }
+                                Button("at \(TimeFormat.clock(at))") { player.jump(to: at) }
                                     .buttonStyle(.link)
                                     .font(.callout.monospacedDigit())
                                     .help("Play from here")
@@ -416,7 +416,7 @@ private struct TopicsList: View {
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(width: 34, alignment: .trailing)
-                        Button("first at \(TimeFormat.clock(topic.firstMention))") { player.play(from: topic.firstMention) }
+                        Button("first at \(TimeFormat.clock(topic.firstMention))") { player.jump(to: topic.firstMention) }
                             .buttonStyle(.link)
                             .font(.caption.monospacedDigit())
                     }
