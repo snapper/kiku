@@ -94,7 +94,7 @@ struct SettingsView: View {
             }
 
             Section("Demo copies") {
-                Text("Words to replace when you make a demo copy of a recording (Share → Make Demo Copy, or right-click it in the sidebar). One per line as “word = replacement”; list other spellings with commas, e.g. “Hani, Hanni = Alex”. Whole words only, any capitalisation. The original recording isn't changed, and the audio still says the original words.")
+                Text("Words to replace when you make a demo copy of a recording (Share → Make Demo Copy, or right-click it in the sidebar). One per line as “word = replacement”; list other spellings with commas, e.g. “Rowan, Rowen = Casey”. Whole words only, any capitalisation. The original recording isn't changed, and the audio still says the original words.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -103,7 +103,7 @@ struct SettingsView: View {
                     .frame(minHeight: 70)
                     .overlay(alignment: .topLeading) {
                         if demoReplacementsText.isEmpty {
-                            Text("Hani = Alex\nAsh = Michael")
+                            Text("Rowan = Casey\nAsh = Morgan")
                                 .font(.body.monospaced())
                                 .foregroundStyle(.tertiary)
                                 .padding(.top, 1)

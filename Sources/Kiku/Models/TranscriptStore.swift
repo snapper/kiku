@@ -82,7 +82,7 @@ final class TranscriptStore: ObservableObject {
         update(id) { $0.title = name }
     }
 
-    /// Demo replacements from Settings ("Hani = Alex").
+    /// Demo replacements from Settings ("Rowan = Casey").
     var demoReplacements: [Replacement] {
         DemoCopy.parse(UserDefaults.standard.string(forKey: DemoCopy.replacementsKey) ?? "")
     }

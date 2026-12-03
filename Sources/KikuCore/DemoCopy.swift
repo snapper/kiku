@@ -1,6 +1,6 @@
 import Foundation
 
-/// Word replacements for demos ("Hani = Alex"), applied to a copy of a recording so the original
+/// Word replacements for demos ("Rowan = Casey"), applied to a copy of a recording so the original
 /// is never touched.
 public struct Replacement: Sendable, Hashable {
     /// What to look for (matched case-insensitively, as whole words).
@@ -17,8 +17,8 @@ public enum DemoCopy {
     /// Settings key for the replacement list.
     public static let replacementsKey = "demoReplacements"
 
-    /// Parse lines like "Hani = Alex" or "Hani, Hanni = Alex" (several spellings, one replacement).
-    /// Longer phrases come first so "Ash Smith" wins over "Ash".
+    /// Parse lines like "Rowan = Casey" or "Rowan, Rowen = Casey" (several spellings, one replacement).
+    /// Longer phrases come first so "Kit Smith" wins over "Kit".
     public static func parse(_ text: String) -> [Replacement] {
         var out: [Replacement] = []
         for line in text.split(whereSeparator: \.isNewline) {
@@ -33,7 +33,7 @@ public enum DemoCopy {
         return out.sorted { $0.find.count > $1.find.count }
     }
 
-    /// Replace whole-word matches. "Hani's" becomes "Alex's"; "Ashley" is left alone.
+    /// Replace whole-word matches. "Rowan's" becomes "Casey's"; "Kitty" is left alone.
     public static func apply(_ rules: [Replacement], to text: String) -> String {
         var s = text
         for rule in rules {
@@ -106,8 +106,8 @@ public enum DemoCopy {
         return true
     }
 
-    /// Match the found word's capitalisation: "HANI" (a shout) stays loud, a capitalised word
-    /// stays capitalised, and an acronym ("IDF") becomes the replacement as written unless it
+    /// Match the found word's capitalisation: "ROWAN" (a shout) stays loud, a capitalised word
+    /// stays capitalised, and an acronym ("XYZ") becomes the replacement as written unless it
     /// starts a sentence.
     private static func cased(_ replacement: String, like found: String, atSentenceStart: Bool) -> String {
         guard let first = found.first, first.isUppercase else {
