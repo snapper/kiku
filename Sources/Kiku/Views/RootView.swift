@@ -130,7 +130,7 @@ struct SidebarView: View {
                     .help("Chat with everything you've recorded")
                 // No .badge here: selecting a badged sidebar row blanked the whole window
                 // (sidebar included) on macOS 27. The count is shown on the People screen instead.
-                Label("People", systemImage: "person.2.wave.2")
+                Label("People", systemImage: "person.2")
                     .tag(SidebarSelection.people)
                     .help("People kiku recognises by voice")
             }

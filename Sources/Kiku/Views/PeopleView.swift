@@ -66,7 +66,9 @@ private struct PeopleHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("People", systemImage: "person.2.wave.2").font(.title2.weight(.semibold))
+                // No SF Symbol here: drawing person.2.wave.2 at this size blanked the whole window
+                // on macOS 27 (nothing logged). The window title already says People.
+                Text("People").font(.title2.weight(.semibold))
                 Spacer()
                 if showsToggle {
                     Toggle("Recognise voices", isOn: $recogniseVoices)
@@ -107,7 +109,7 @@ private struct PeopleList: View {
     var body: some View {
         if store.people.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: "person.wave.2")
+                Image(systemName: "person.2")
                     .font(.system(size: 40))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
@@ -257,7 +259,9 @@ private struct PeopleContent: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("People", systemImage: "person.2.wave.2").font(.title2.weight(.semibold))
+                    // No SF Symbol here: drawing person.2.wave.2 at this size blanked the whole window
+                // on macOS 27 (nothing logged). The window title already says People.
+                Text("People").font(.title2.weight(.semibold))
                     Spacer()
                     Toggle("Recognise voices", isOn: $recogniseVoices)
                         .help("Name known voices automatically in new recordings")
@@ -276,7 +280,7 @@ private struct PeopleContent: View {
 
             if store.people.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "person.wave.2")
+                    Image(systemName: "person.2")
                         .font(.system(size: 40))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
