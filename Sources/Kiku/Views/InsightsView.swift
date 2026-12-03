@@ -38,7 +38,7 @@ struct InsightsView: View {
                             TimelineChart(transcript: transcript, insights: insights, player: player)
                         }
                         Card(title: "Tone over time",
-                             subtitle: "Estimated from the wording by Apple's on-device sentiment model. A rough signal, not a verdict.") {
+                             subtitle: "How warm or cool the wording was compared with this session's typical tone (the middle line). Apple's sentiment scorer reads everyday speech as slightly negative, so the middle is this session's norm, not zero. A rough signal; the AI mood labels below say what was going on.") {
                             ToneChart(insights: insights)
                             MoodList(
                                 transcript: transcript, sessionType: sessionType,
@@ -325,24 +325,44 @@ private struct TimelineChart: View {
     }
 }
 
+/// Tone relative to the session's own typical tone. Apple's sentiment scorer rates ordinary
+/// spoken conversation as slightly negative (it was built for written text such as reviews), so
+/// an absolute zero line put whole neutral sessions "below neutral". The middle line here is this
+/// session's median; the chart shows when the wording got warmer or cooler than usual.
 private struct ToneChart: View {
     let insights: SessionInsights
     @State private var hoverMinute: Double?
+
+    private var baseline: Double {
+        let values = insights.tone.map(\.value).sorted()
+        guard !values.isEmpty else { return 0 }
+        return values.count % 2 == 1
+            ? values[values.count / 2]
+            : (values[values.count / 2 - 1] + values[values.count / 2]) / 2
+    }
+
+    /// Symmetric scale around the baseline, at least ±0.3 so small wobbles don't look dramatic.
+    private var span: Double {
+        let b = baseline
+        let biggest = insights.tone.map { abs($0.value - b) }.max() ?? 0
+        return max(0.3, biggest * 1.15)
+    }
 
     var body: some View {
         if insights.tone.isEmpty {
             Text("Not enough speech to estimate tone.").foregroundStyle(.secondary)
         } else {
+            let b = baseline, d = span
             Chart {
-                RuleMark(y: .value("Neutral", 0))
+                RuleMark(y: .value("Typical", 0))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 ForEach(insights.tone) { p in
-                    LineMark(x: .value("Minute", p.time / 60), y: .value("Tone", p.value))
+                    LineMark(x: .value("Minute", p.time / 60), y: .value("Relative tone", p.value - b))
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 2))
                         .foregroundStyle(Color.primary)
-                    PointMark(x: .value("Minute", p.time / 60), y: .value("Tone", p.value))
+                    PointMark(x: .value("Minute", p.time / 60), y: .value("Relative tone", p.value - b))
                         .symbolSize(64)
                         .foregroundStyle(Color.primary)
                 }
@@ -350,19 +370,21 @@ private struct ToneChart: View {
                     RuleMark(x: .value("Minute", p.time / 60))
                         .foregroundStyle(Color.primary.opacity(0.4))
                         .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            Text("\(TimeFormat.clock(p.start))–\(TimeFormat.clock(p.end)) · \(toneWord(p.value)) (\(String(format: "%+.2f", p.value)))")
+                            Text("\(TimeFormat.clock(p.start))–\(TimeFormat.clock(p.end)) · \(relativeWord(p.value - b)) (raw score \(String(format: "%+.2f", p.value)))")
                                 .font(.caption.monospacedDigit())
                                 .padding(.horizontal, 6).padding(.vertical, 3)
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
                         }
                 }
             }
-            .chartYScale(domain: -1...1)
+            .chartYScale(domain: -d...d)
             .chartYAxis {
-                AxisMarks(values: [-1.0, 0.0, 1.0]) { value in
+                AxisMarks(values: [-d, 0, d]) { value in
                     AxisGridLine()
                     AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(v > 0 ? "Positive" : (v < 0 ? "Negative" : "Neutral")) }
+                        if let v = value.as(Double.self) {
+                            Text(v > 0 ? "Warmer" : (v < 0 ? "Cooler" : "Typical"))
+                        }
                     }
                 }
             }
@@ -383,8 +405,7 @@ private struct ToneChart: View {
                 }
             }
             .frame(height: 180)
-            .accessibilityLabel("Tone over time")
-            .accessibilityValue("Overall \(toneWord(insights.overallTone ?? 0))")
+            .accessibilityLabel("Tone over time, relative to this session's typical tone")
         }
     }
 
@@ -392,7 +413,9 @@ private struct ToneChart: View {
         insights.tone.min { abs($0.time / 60 - minute) < abs($1.time / 60 - minute) }
     }
 
-    private func toneWord(_ v: Double) -> String { v > 0.15 ? "positive" : (v < -0.15 ? "negative" : "neutral") }
+    private func relativeWord(_ delta: Double) -> String {
+        delta > 0.12 ? "warmer than usual" : (delta < -0.12 ? "cooler than usual" : "typical")
+    }
 }
 
 // MARK: - Topics and table

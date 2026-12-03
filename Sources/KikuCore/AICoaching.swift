@@ -149,31 +149,40 @@ public enum AICoachingPrompt {
     }
 
     /// Splits the transcript into at most `maxSections` sections of a size the model can read.
+    /// Splits the recording into at most `maxSections` equal stretches of time (at least ~90 s
+    /// each). A stretch with more talk than `maxChars` sends the model an even sample of its
+    /// lines rather than becoming more sections, so a 3-hour recording is still ~12 model calls.
     public static func moodSections(_ t: Transcript, maxSections: Int = 12, maxChars: Int = 2_500)
         -> [(start: Double, end: Double, text: String)]
     {
-        guard !t.utterances.isEmpty else { return [] }
-        let duration = max(t.duration, t.utterances.last?.end ?? 0)
-        // At least ~90 s per section, more for long recordings so we stay under maxSections.
-        let target = max(90, duration / Double(maxSections))
-        var sections: [(start: Double, end: Double, text: String)] = []
-        var lines: [String] = [], start: Double?, end = 0.0, size = 0
+        guard !t.utterances.isEmpty, maxSections > 0 else { return [] }
+        let duration = max(t.duration, t.utterances.last?.end ?? 0, 1)
+        let count = min(maxSections, max(1, Int((duration / 90).rounded(.up))))
+        let size = duration / Double(count)
 
-        func flush() {
-            guard let s = start, !lines.isEmpty else { return }
-            sections.append((s, end, lines.joined(separator: "\n")))
-            lines = []; start = nil; size = 0
-        }
+        var buckets = [[Utterance]](repeating: [], count: count)
         for u in t.utterances {
-            let line = "[\(TimeFormat.clock(u.start))] \(t.speakerName(u.speakerKey)): \(u.text)"
-            if let s = start, (u.start - s >= target || size + line.count > maxChars) { flush() }
-            if start == nil { start = u.start }
-            lines.append(String(line.prefix(maxChars)))
-            size += line.count + 1
-            end = u.end
+            buckets[min(count - 1, max(0, Int(u.start / size)))].append(u)
         }
-        flush()
-        return sections
+        return buckets.compactMap { group in
+            guard let first = group.first, let last = group.last else { return nil }
+            let lines = group.map { "[\(TimeFormat.clock($0.start))] \(t.speakerName($0.speakerKey)): \($0.text)" }
+            return (first.start, last.end, fit(lines, maxChars: maxChars))
+        }
+    }
+
+    /// All lines if they fit; otherwise an evenly spaced sample of them, trimmed to `maxChars`.
+    static func fit(_ lines: [String], maxChars: Int) -> String {
+        let all = lines.joined(separator: "\n")
+        if all.count <= maxChars { return all }
+        let step = Int((Double(all.count) / Double(maxChars)).rounded(.up))
+        var out = ""
+        for (i, line) in lines.enumerated() where i % step == 0 {
+            let piece = String(line.prefix(400))
+            if out.count + piece.count + 1 > maxChars { break }
+            out += (out.isEmpty ? "" : "\n") + piece
+        }
+        return out
     }
 
     public static func moodPrompt(section text: String, sessionType: SessionType) -> String {
@@ -193,7 +202,14 @@ public enum AICoachingPrompt {
         if let colon = text.firstIndex(of: ":"), text.distance(from: text.startIndex, to: colon) <= 20 {
             reason = String(text[text.index(after: colon)...])
         }
-        reason = reason.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "*-\"")))
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "*-–—:,.\""))
+        reason = reason.trimmingCharacters(in: separators)
+        // Replies like "neutral – discussion of…" repeat the label; drop it from the reason.
+        if let label = found?.0, reason.lowercased().hasPrefix(label.rawValue) {
+            reason = String(reason.dropFirst(label.rawValue.count)).trimmingCharacters(in: separators)
+        }
+        if let first = reason.first { reason = first.uppercased() + reason.dropFirst() }
+        if !reason.isEmpty, !".!?".contains(reason.last!) { reason += "." }
         return (found?.0 ?? .neutral, String(reason.prefix(240)))
     }
 

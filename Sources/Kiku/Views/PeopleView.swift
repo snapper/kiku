@@ -3,54 +3,14 @@ import SwiftUI
 
 /// People kiku recognises by voice: rename, mark yourself, see their recordings, or forget them.
 ///
-/// Opening this screen blanked the whole window on macOS 27 with nothing logged. Tests showed a
-/// plain text screen works while the full screen with sheets attached doesn't, so the default
-/// has no presentation modifiers at all (rename and forget happen inline). A hidden switch
-/// isolates the rest if needed:
-///
-///     defaults write com.tincrane.kiku debugPeopleVariant -int N   (then ⌘2)
-///     1 plain text · 2 header only · 3 header without the switch · 4 list only
-///     5 header + list, no actions · 6 the previous version with sheets
-///     defaults delete com.tincrane.kiku debugPeopleVariant         (normal)
+/// Layout note: the whole screen, header included, scrolls. A wrapping paragraph with
+/// .fixedSize(vertical:) outside a scroll view once inflated the window's minimum height so far
+/// that macOS drew nothing at all (sidebar included). Renaming and forgetting happen inline.
 struct PeopleView: View {
-    @AppStorage("debugPeopleVariant") private var variant = 0
-
     var body: some View {
-        variantView
+        PeopleList(allowsActions: true, showsHeader: true)
             .navigationTitle("People")
-            .onAppear { AppLog.info("people", "People screen appeared (variant \(variant))") }
-            .onDisappear { AppLog.info("people", "People screen disappeared") }
-    }
-
-    @ViewBuilder
-    private var variantView: some View {
-        switch variant {
-        case 1:
-            Text("People (test variant 1: plain text)")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case 2:
-            VStack(alignment: .leading, spacing: 0) {
-                PeopleHeader(showsToggle: true)
-                Spacer()
-            }
-        case 3:
-            VStack(alignment: .leading, spacing: 0) {
-                PeopleHeader(showsToggle: false)
-                Spacer()
-            }
-        case 4:
-            PeopleList(allowsActions: false)
-        case 5:
-            VStack(alignment: .leading, spacing: 0) {
-                PeopleHeader(showsToggle: true)
-                Divider()
-                PeopleList(allowsActions: false)
-            }
-        case 6:
-            PeopleContent(allowsActions: true)
-        default:
-            PeopleList(allowsActions: true, showsHeader: true)
-        }
+            .onAppear { AppLog.info("people", "People screen appeared") }
     }
 }
 
@@ -222,118 +182,6 @@ private struct PeopleList: View {
     }
 }
 
-/// The previous version (sheets attached), kept as test variant 6.
-private struct PeopleContent: View {
-    @EnvironmentObject private var store: TranscriptStore
-    @EnvironmentObject private var model: AppModel
-    let allowsActions: Bool
-
-    /// Read straight from UserDefaults (same key the store uses), not through the store.
-    @AppStorage("recogniseVoices") private var recogniseVoices = true
-
-    @State private var renaming: Person?
-    @State private var forgetting: Person?
-    @State private var forgettingAll = false
-
-    private var sortedPeople: [Person] {
-        store.people.sorted {
-            if $0.isMe != $1.isMe { return $0.isMe }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
-
-    var body: some View {
-        let _ = AppLog.info("people", "drawing People content: \(store.people.count) people, actions \(allowsActions)")
-        content
-            .navigationTitle("People")
-            .sheet(item: $renaming) { person in
-                RenamePersonSheet(person: person) { newName in
-                    store.renamePerson(person.id, to: newName)
-                }
-            }
-            .sheet(item: $forgetting) { person in
-                ConfirmSheet(
-                    title: "Forget \(person.name)'s voice?",
-                    message: "Deletes their voiceprints. Their name stays in existing transcripts, but kiku won't recognise them any more.",
-                    action: "Forget Voice"
-                ) { store.forgetPerson(person.id) }
-            }
-            .sheet(isPresented: $forgettingAll) {
-                ConfirmSheet(
-                    title: "Forget every voice?",
-                    message: "Deletes all voiceprints. Names in transcripts stay.",
-                    action: "Forget All Voices"
-                ) { store.forgetAllVoices() }
-            }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    // No SF Symbol here: drawing person.2.wave.2 at this size blanked the whole window
-                // on macOS 27 (nothing logged). The window title already says People.
-                Text("People").font(.title2.weight(.semibold))
-                    Spacer()
-                    Toggle("Recognise voices", isOn: $recogniseVoices)
-                        .help("Name known voices automatically in new recordings")
-                }
-                if !store.people.isEmpty {
-                    Text("\(store.people.count) \(store.people.count == 1 ? "person" : "people") recognised by voice")
-                        .font(.subheadline)
-                }
-                Text("kiku learns a voice when you name a speaker, then names that person in future recordings. A “?” means it isn't sure: click the speaker to confirm or correct it, and corrections improve matching. Voiceprints stay on this Mac.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(16)
-            Divider()
-
-            if store.people.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "person.2")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text("No voices learned yet").font(.headline)
-                    Text("Name a speaker in a recording made with kiku 0.7 or later, and they'll appear here. For older recordings, use Share → Re-transcribe once: everyone you've already named is learned.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: 420)
-                }
-                .padding(40)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(sortedPeople) { person in
-                            PersonRow(
-                                person: person,
-                                recordings: store.recordings(of: person.id),
-                                allowsActions: allowsActions,
-                                onRename: { renaming = person },
-                                onToggleMe: { store.setPersonIsMe(person.id, !person.isMe) },
-                                onOpen: { model.selection = .transcript($0) },
-                                onForget: { forgetting = person })
-                            Divider()
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                if allowsActions {
-                    Divider()
-                    HStack {
-                        Spacer()
-                        Button("Forget All Voices…") { forgettingAll = true }
-                    }
-                    .padding(12)
-                }
-            }
-        }
-    }
-}
-
 private struct PersonRow: View {
     let person: Person
     let recordings: [Transcript]
@@ -394,67 +242,5 @@ private struct PersonRow: View {
             }
         }
         .padding(.vertical, 8)
-    }
-}
-
-private struct RenamePersonSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let person: Person
-    let onSave: (String) -> Void
-    @State private var name = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rename \(person.name)").font(.headline)
-            Text("Updates their name in every recording where their voice is linked.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField("Name", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(save)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Rename", action: save)
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 360)
-        .onAppear { name = person.name }
-    }
-
-    private func save() {
-        onSave(name)
-        dismiss()
-    }
-}
-
-private struct ConfirmSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    let message: String
-    let action: String
-    let onConfirm: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
-            Text(message)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(action, role: .destructive) {
-                    onConfirm()
-                    dismiss()
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 380)
     }
 }

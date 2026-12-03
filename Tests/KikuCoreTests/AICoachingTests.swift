@@ -90,6 +90,18 @@ final class AICoachingTests: XCTestCase {
         let none = AICoachingPrompt.parseMood("They talk about lunch.")
         XCTAssertEqual(none.0, .neutral)
         XCTAssertEqual(none.1, "They talk about lunch.")
+        XCTAssertEqual(AICoachingPrompt.parseMood("neutral – discussion of survey formats").1, "Discussion of survey formats.")
+        XCTAssertEqual(AICoachingPrompt.parseMood("neutral, discussion of report structures.").1, "Discussion of report structures.")
         XCTAssertFalse(MoodLabel.choices.contains(.skipped))
+    }
+
+    func testMoodSectionsStayFewOnLongBusyRecordings() {
+        // ~3 hours of dense talk: must still be about 12 sections, each within the size limit.
+        let t = longTranscript(minutes: 190)
+        let sections = AICoachingPrompt.moodSections(t, maxSections: 12, maxChars: 2_500)
+        XCTAssertLessThanOrEqual(sections.count, 12)
+        XCTAssertGreaterThanOrEqual(sections.count, 11)
+        XCTAssertTrue(sections.allSatisfy { $0.text.count <= 2_500 })
+        XCTAssertTrue(sections.allSatisfy { !$0.text.isEmpty })
     }
 }

@@ -6,7 +6,9 @@ public enum InsightsReport {
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))%" }
         func tone(_ x: Double?) -> String {
             guard let x else { return "–" }
-            let label = x > 0.15 ? "positive" : (x < -0.15 ? "negative" : "neutral")
+            // Apple's sentiment scorer reads everyday speech as slightly negative (~-0.2), so the
+            // neutral band is shifted and wide.
+            let label = x > 0.2 ? "positive" : (x < -0.45 ? "negative" : "neutral")
             return String(format: "%@ (%+.2f)", label, x)
         }
 
@@ -20,7 +22,7 @@ public enum InsightsReport {
         md += "- Talking: \(pct(i.duration > 0 ? i.speechTime / i.duration : 0)) of the time; longest silence \(i.longestSilence.map { "\(TimeFormat.duration($0.duration)) at \(TimeFormat.clock($0.start))" } ?? "under 3s")\n"
         if let balance = i.balance { md += "- Balance of talk time: \(Int((balance * 100).rounded()))/100 (100 = perfectly even)\n" }
         md += "- Questions asked: \(i.questions) · Interruptions: \(i.interruptions) · Turn changes: \(String(format: "%.1f", i.turnsPerMinute)) per minute\n"
-        md += "- Overall tone: \(tone(i.overallTone)) (estimated from wording; a rough signal)\n\n"
+        md += "- Overall tone: \(tone(i.overallTone)) (estimated from wording by Apple's sentiment scorer, which reads everyday speech as slightly negative; a rough signal)\n\n"
 
         let strengths = i.tips.filter { $0.kind == .strength }
         let improve = i.tips.filter { $0.kind == .improve }
