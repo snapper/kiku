@@ -26,6 +26,7 @@ Your transcripts are also available outside the app:
   - Click a speaker to rename them ("Speaker 1" → "Jason").
   - Right-click a speaker and choose **Merge Into** when one person was split in two.
   - Right-click any line and choose **Change Speaker**. Use **+** to add a new speaker.
+- Rename a recording: double-click its title, right-click it in the sidebar, or use Share → Rename Recording….
 - Click any timestamp to play the original audio from that point. Search across the transcript.
 - Export to TXT, Markdown (with a speaker stats table), SRT, WebVTT (with speaker voice tags) or JSON (word-level timings).
 - **Folders:**

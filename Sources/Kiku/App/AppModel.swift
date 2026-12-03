@@ -32,6 +32,8 @@ struct Job: Identifiable, Equatable {
 final class AppModel: ObservableObject {
     @Published var jobs: [Job] = []
     @Published var selection: SidebarSelection?
+    /// The recording whose title is being edited in the transcript header.
+    @Published var renamingRecordingID: UUID?
     /// Folder whose rename prompt is showing (driven from several places in the UI).
     @Published var folderBeingRenamed: UUID?
 

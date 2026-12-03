@@ -287,6 +287,10 @@ struct RecordingRow: View {
             "\(transcript.title), \(TimeFormat.spoken(transcript.duration)), \(transcript.speakers.count) speaker\(transcript.speakers.count == 1 ? "" : "s")"
         )
         .contextMenu {
+            Button("Rename…") {
+                model.selection = .transcript(transcript.id)
+                model.renamingRecordingID = transcript.id
+            }
             MoveToMenu(transcriptIDs: [transcript.id], current: transcript.folderID)
             Button("Show Audio in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([transcript.sourceURL])

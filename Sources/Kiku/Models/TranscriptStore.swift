@@ -75,6 +75,13 @@ final class TranscriptStore: ObservableObject {
         upsert(t)
     }
 
+    /// Rename a recording (blank names are ignored).
+    func renameRecording(_ id: UUID, to title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        update(id) { $0.title = name }
+    }
+
     /// Demo replacements from Settings ("Hani = Alex").
     var demoReplacements: [Replacement] {
         DemoCopy.parse(UserDefaults.standard.string(forKey: DemoCopy.replacementsKey) ?? "")

@@ -91,6 +91,7 @@ struct TranscriptView: View {
                     .help("Move to a folder")
 
                     Menu {
+                        Button("Rename Recording…") { model.renamingRecordingID = transcript.id }
                         Button("Copy Transcript") { copy(transcript) }
                         if store.markdownMirrorEnabled {
                             Button("Show Markdown Copy in Finder") { revealMarkdown(transcript) }
@@ -184,6 +185,9 @@ struct TranscriptView: View {
 
 struct TranscriptHeader: View {
     @EnvironmentObject private var store: TranscriptStore
+    @EnvironmentObject private var model: AppModel
+    @State private var draftTitle = ""
+    @FocusState private var titleFocused: Bool
     let transcript: Transcript
     @ObservedObject var player: AudioPlayer
     let sessionType: SessionType
@@ -192,7 +196,28 @@ struct TranscriptHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(transcript.title).font(.title2.weight(.semibold)).lineLimit(1)
+                if model.renamingRecordingID == transcript.id {
+                    TextField("Recording name", text: $draftTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.title3)
+                        .frame(maxWidth: 420)
+                        .focused($titleFocused)
+                        .onSubmit(saveTitle)
+                        .onExitCommand { model.renamingRecordingID = nil }
+                        .onAppear {
+                            draftTitle = transcript.title
+                            titleFocused = true
+                        }
+                    Button("Cancel") { model.renamingRecordingID = nil }
+                    Button("Rename", action: saveTitle).keyboardShortcut(.defaultAction)
+                } else {
+                    Text(transcript.title)
+                        .font(.title2.weight(.semibold))
+                        .lineLimit(1)
+                        .onTapGesture(count: 2) { model.renamingRecordingID = transcript.id }
+                        .help("Double-click to rename")
+                        .accessibilityAction(named: "Rename") { model.renamingRecordingID = transcript.id }
+                }
                 Spacer()
                 SessionTypeMenu(transcript: transcript, effective: sessionType)
                 Text("\(TimeFormat.duration(transcript.duration)) · \(transcript.modelName)")
@@ -240,6 +265,15 @@ struct TranscriptHeader: View {
             PlayerBar(player: player, duration: transcript.duration)
         }
         .padding(16)
+        // Leaving a recording mid-rename cancels it (but not when the sidebar's Rename… just opened this one).
+        .onChange(of: transcript.id) { _, new in
+            if model.renamingRecordingID != new { model.renamingRecordingID = nil }
+        }
+    }
+
+    private func saveTitle() {
+        store.renameRecording(transcript.id, to: draftTitle)
+        model.renamingRecordingID = nil
     }
 }
 
