@@ -157,13 +157,17 @@ public struct LibraryTools {
     }
 
     /// Analytics and coaching for one recording, as Markdown (see `InsightsReport`).
-    public func insightsReport(_ ref: String, myName: String?, toneScorer: ((String) -> Double?)? = nil) throws -> String {
+    public func insightsReport(
+        _ ref: String, myName: String?, hiddenTopics: String = "", topicRenames: String = "",
+        toneScorer: ((String) -> Double?)? = nil
+    ) throws -> String {
         let t = try resolveRecording(ref)
         let folder = library.folder(t.folderID)
         let insights = InsightsEngine.analyze(
             t, sessionType: t.effectiveSessionType(folder: folder),
             meKey: t.resolvedMeKey(myName: myName, mePersonID: LibrarySnapshot.loadPeople().first(where: \.isMe)?.id),
-            corpus: library.transcripts, toneScorer: toneScorer)
+            corpus: library.transcripts, toneScorer: toneScorer,
+            topicFilter: TopicFilter.forRecording(t, hiddenText: hiddenTopics, renamesText: topicRenames))
         return InsightsReport.markdown(t, insights)
     }
 

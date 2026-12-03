@@ -91,8 +91,12 @@ struct Tools {
             )
         case "get_insights":
             // The app's "Your name" setting, so "you" is recognised the same way as in the app.
-            let myName = UserDefaults(suiteName: "com.tincrane.kiku")?.string(forKey: "myName")
-            return try tools.insightsReport(try required(a, "recording"), myName: myName)
+            let defaults = UserDefaults(suiteName: "com.tincrane.kiku")
+            return try tools.insightsReport(
+                try required(a, "recording"), myName: defaults?.string(forKey: "myName"),
+                // Hot topics you've hidden or renamed in the app.
+                hiddenTopics: defaults?.string(forKey: TopicFilter.hiddenKey) ?? "",
+                topicRenames: defaults?.string(forKey: TopicFilter.renamesKey) ?? "")
         case "get_trends":
             let myName = UserDefaults(suiteName: "com.tincrane.kiku")?.string(forKey: "myName")
             return try tools.trendsReport(folder: try required(a, "folder"), myName: myName)

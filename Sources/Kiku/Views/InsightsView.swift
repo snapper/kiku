@@ -13,11 +13,18 @@ struct InsightsView: View {
     let onFind: (String) -> Void
 
     @State private var insights: SessionInsights?
+    @AppStorage(TopicFilter.hiddenKey) private var hiddenTopicsText = ""
+    @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
+
+    private var topicFilter: TopicFilter {
+        TopicFilter.forRecording(transcript, hiddenText: hiddenTopicsText, renamesText: topicRenamesText)
+    }
 
     /// Recompute when anything the analysis depends on changes.
     private var analysisKey: String {
         let speakers = transcript.speakers.map { "\($0.id)=\($0.name)" }.joined(separator: ",")
-        return "\(transcript.id)|\(transcript.utterances.count)|\(speakers)|\(sessionType.rawValue)|\(meKey ?? "")"
+        let topics = "\(hiddenTopicsText)|\(topicRenamesText)|\((transcript.hiddenTopics ?? []).joined(separator: ","))"
+        return "\(transcript.id)|\(transcript.utterances.count)|\(speakers)|\(sessionType.rawValue)|\(meKey ?? "")|\(topics)"
     }
 
     var body: some View {
@@ -45,7 +52,7 @@ struct InsightsView: View {
                                 aiKey: AICoachingPrompt.analysisKey(transcript, sessionType: sessionType, meKey: meKey),
                                 player: player)
                         }
-                        Card(title: "Hot topics", subtitle: "Phrases that came up most, weighted towards ones that are distinctive for this session.") {
+                        Card(title: "Hot topics", subtitle: "Phrases that came up most, weighted towards ones that are distinctive for this session. Right-click a topic to hide or rename it.") {
                             TopicsList(transcript: transcript, insights: insights, player: player, onFind: onFind)
                         }
                         Card(title: "Speakers") {
@@ -60,11 +67,11 @@ struct InsightsView: View {
             }
         }
         .task(id: analysisKey) {
-            let t = transcript, type = sessionType, me = meKey, corpus = store.transcripts
+            let t = transcript, type = sessionType, me = meKey, corpus = store.transcripts, filter = topicFilter
             AICoach.prewarm()
             let started = Date()
             insights = await Task.detached(priority: .userInitiated) {
-                InsightsEngine.analyze(t, sessionType: type, meKey: me, corpus: corpus)
+                InsightsEngine.analyze(t, sessionType: type, meKey: me, corpus: corpus, topicFilter: filter)
             }.value
             AppLog.info("insights", "analysed \(t.utterances.count) lines: \(AppLog.seconds(since: started))")
         }
@@ -421,44 +428,129 @@ private struct ToneChart: View {
 // MARK: - Topics and table
 
 private struct TopicsList: View {
+    @EnvironmentObject private var store: TranscriptStore
+    @AppStorage(TopicFilter.hiddenKey) private var hiddenTopicsText = ""
+    @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
     let transcript: Transcript
     let insights: SessionInsights
     @ObservedObject var player: AudioPlayer
     let onFind: (String) -> Void
 
+    // Renaming happens inline (no alerts or sheets).
+    @State private var renamingID: String?
+    @State private var draftName = ""
+
+    private var hiddenHere: [String] { transcript.hiddenTopics ?? [] }
+
     var body: some View {
-        if insights.topics.isEmpty {
-            Text("No phrase came up often enough to call it a topic.").foregroundStyle(.secondary)
-        } else {
-            let top = Double(insights.topics.map(\.mentions).max() ?? 1)
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            if insights.topics.isEmpty {
+                Text("No phrase came up often enough to call it a topic.").foregroundStyle(.secondary)
+            } else {
+                let top = Double(insights.topics.map(\.mentions).max() ?? 1)
                 ForEach(insights.topics) { topic in
-                    HStack(spacing: 12) {
-                        Button(topic.phrase) { onFind(topic.phrase) }
-                            .buttonStyle(.link)
-                            .fontWeight(.medium)
-                            .help("Find in transcript")
-                        GeometryReader { geo in
-                            Capsule()
-                                .fill(Color.accentColor.opacity(0.75))
-                                .frame(width: max(4, geo.size.width * Double(topic.mentions) / top), height: 6)
-                                .frame(maxHeight: .infinity, alignment: .center)
-                        }
-                        .frame(height: 12)
-                        .accessibilityHidden(true)
-                        Text("\(topic.mentions)×")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 34, alignment: .trailing)
-                        Button("first at \(TimeFormat.clock(topic.firstMention))") { player.jump(to: topic.firstMention) }
-                            .buttonStyle(.link)
-                            .font(.caption.monospacedDigit())
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("\(topic.phrase), \(topic.mentions) mentions")
+                    row(topic, top: top)
+                    if renamingID == topic.id { renameField(topic) }
                 }
             }
+            if !hiddenHere.isEmpty {
+                HStack(spacing: 6) {
+                    Text("\(hiddenHere.count) hidden in this recording")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Show Again") { store.update(transcript.id) { $0.hiddenTopics = nil } }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                .padding(.top, 4)
+            }
         }
+    }
+
+    private func row(_ topic: Topic, top: Double) -> some View {
+        HStack(spacing: 12) {
+            Button(topic.phrase) { onFind(topic.originalPhrase) }
+                .buttonStyle(.link)
+                .fontWeight(.medium)
+                .help(topic.phrase == topic.originalPhrase ? "Find in transcript" : "Find “\(topic.originalPhrase)” in transcript")
+            GeometryReader { geo in
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.75))
+                    .frame(width: max(4, geo.size.width * Double(topic.mentions) / top), height: 6)
+                    .frame(maxHeight: .infinity, alignment: .center)
+            }
+            .frame(height: 12)
+            .accessibilityHidden(true)
+            Text("\(topic.mentions)×")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
+            Button("first at \(TimeFormat.clock(topic.firstMention))") { player.jump(to: topic.firstMention) }
+                .buttonStyle(.link)
+                .font(.caption.monospacedDigit())
+            Menu {
+                menuItems(topic)
+            } label: {
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Topic actions")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Hide or rename “\(topic.phrase)”")
+        }
+        .contentShape(Rectangle())
+        .contextMenu { menuItems(topic) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(topic.phrase), \(topic.mentions) mentions")
+    }
+
+    @ViewBuilder
+    private func menuItems(_ topic: Topic) -> some View {
+        Button("Hide in This Recording") {
+            store.update(transcript.id) { $0.hiddenTopics = ($0.hiddenTopics ?? []) + [topic.originalPhrase] }
+        }
+        Button("Hide Everywhere") {
+            var hidden = TopicFilter.list(hiddenTopicsText)
+            hidden.insert(topic.originalPhrase.lowercased())
+            hiddenTopicsText = TopicFilter.listText(hidden)
+        }
+        Divider()
+        Button("Rename…") {
+            draftName = topic.phrase
+            renamingID = topic.id
+        }
+        if topic.phrase != topic.originalPhrase {
+            Button("Restore “\(topic.originalPhrase)”") { setRename(topic, to: nil) }
+        }
+    }
+
+    private func renameField(_ topic: Topic) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField("Show as", text: $draftName)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 240)
+                    .onSubmit { saveRename(topic) }
+                Button("Cancel") { renamingID = nil }
+                Button("Rename") { saveRename(topic) }
+            }
+            Text("Changes how “\(topic.originalPhrase)” is shown in hot topics everywhere. The transcript isn't changed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.bottom, 6)
+    }
+
+    private func saveRename(_ topic: Topic) {
+        let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        setRename(topic, to: name.isEmpty || name.lowercased() == topic.originalPhrase.lowercased() ? nil : name)
+        renamingID = nil
+    }
+
+    private func setRename(_ topic: Topic, to name: String?) {
+        var renames = TopicFilter.renames(topicRenamesText)
+        renames[topic.originalPhrase.lowercased()] = name
+        topicRenamesText = TopicFilter.renamesText(renames)
     }
 }
 

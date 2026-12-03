@@ -140,9 +140,12 @@ struct TranscriptView: View {
 
     private func exportInsights(_ t: Transcript, sessionType: SessionType, meKey: String?) {
         let corpus = store.transcripts
+        let filter = TopicFilter.forRecording(
+            t, hiddenText: UserDefaults.standard.string(forKey: TopicFilter.hiddenKey) ?? "",
+            renamesText: UserDefaults.standard.string(forKey: TopicFilter.renamesKey) ?? "")
         Task {
             let insights = await Task.detached(priority: .userInitiated) {
-                InsightsEngine.analyze(t, sessionType: sessionType, meKey: meKey, corpus: corpus)
+                InsightsEngine.analyze(t, sessionType: sessionType, meKey: meKey, corpus: corpus, topicFilter: filter)
             }.value
             let panel = NSSavePanel()
             panel.nameFieldStringValue = "\(t.title) insights.md"

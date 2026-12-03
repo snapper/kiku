@@ -7,6 +7,8 @@ struct SettingsView: View {
     @EnvironmentObject private var store: TranscriptStore
     @State private var copied: String?
     @AppStorage("recogniseVoices") private var recogniseVoices = true
+    @AppStorage(TopicFilter.hiddenKey) private var hiddenTopicsText = ""
+    @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
 
     var body: some View {
         Form {
@@ -62,6 +64,29 @@ struct SettingsView: View {
             Section("You") {
                 TextField("Your name", text: $model.myName, prompt: Text("e.g. Jason"))
                 Text("kiku recognises you as the speaker with this name, for personal coaching in Insights. You can also mark a speaker with “This is me”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Hot topics") {
+                Text("Words or phrases never shown as hot topics, one per line. A single word also hides phrases containing it. Right-click a topic in Insights to add it here, or to hide it in just one recording.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $hiddenTopicsText)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 60)
+                    .accessibilityLabel("Hidden hot topics")
+                Text("Renamed topics, one per line as “found = shown as”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $topicRenamesText)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 60)
+                    .accessibilityLabel("Renamed hot topics")
+                Text("This only changes hot topics (in the app, exported insights and the MCP server). The words still appear in transcripts, chat and the AI debrief.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

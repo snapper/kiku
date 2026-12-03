@@ -100,6 +100,43 @@ final class InsightsTests: XCTestCase {
         XCTAssertFalse(i.topics.contains { $0.phrase == "jason" }, "speaker names are not topics")
     }
 
+    func testTopicFilterHidesAndRenames() {
+        let f = TopicFilter(hidden: ["Acme", "pricing model"], renames: ["Budget": "Money"])
+        XCTAssertTrue(f.hides("acme"))
+        XCTAssertTrue(f.hides("acme project"), "a hidden word hides phrases containing it")
+        XCTAssertFalse(f.hides("acmes"), "whole words only")
+        XCTAssertTrue(f.hides("new pricing model"))
+        XCTAssertFalse(f.hides("pricing"))
+        XCTAssertEqual(f.display("budget"), "Money")
+        XCTAssertEqual(f.display("roadmap"), "roadmap")
+
+        XCTAssertEqual(TopicFilter.list(" Acme \n\nfoo\n"), ["acme", "foo"])
+        let renames = TopicFilter.renames("Acme = Client A\nbad line\n = x\nfoo =  Bar ")
+        XCTAssertEqual(renames, ["acme": "Client A", "foo": "Bar"])
+        XCTAssertEqual(TopicFilter.renames(TopicFilter.renamesText(renames)), renames)
+
+        var t = workshop()
+        t.hiddenTopics = ["Roadmap"]
+        let per = TopicFilter.forRecording(t, hiddenText: "acme", renamesText: "")
+        XCTAssertEqual(per.hidden, ["acme", "roadmap"])
+    }
+
+    func testHiddenAndRenamedTopicsInAnalysis() {
+        let t = workshop()
+        let before = InsightsEngine.analyze(t, sessionType: .general, meKey: nil, toneScorer: neutral)
+        guard let first = before.topics.first else { return XCTFail("expected topics") }
+
+        let hidden = InsightsEngine.analyze(t, sessionType: .general, meKey: nil, toneScorer: neutral,
+                                            topicFilter: TopicFilter(hidden: [first.originalPhrase]))
+        XCTAssertFalse(hidden.topics.contains { $0.originalPhrase == first.originalPhrase })
+
+        let renamed = InsightsEngine.analyze(t, sessionType: .general, meKey: nil, toneScorer: neutral,
+                                             topicFilter: TopicFilter(renames: [first.originalPhrase: "Client A"]))
+        let topic = renamed.topics.first { $0.originalPhrase == first.originalPhrase }
+        XCTAssertEqual(topic?.phrase, "Client A")
+        XCTAssertTrue(InsightsReport.markdown(t, renamed).contains("**Client A**"))
+    }
+
     func testEffectiveSessionTypeAndMe() {
         var t = workshop()
         let folder = Folder(name: "Clients", sessionType: .clientCall)

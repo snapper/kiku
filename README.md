@@ -128,7 +128,7 @@ Every recording has an **Insights** tab next to the transcript (use the switch i
   | Team meeting | the group | balance, quiet voices, interruptions |
 
 - **Charts:** talk time by speaker, a timeline of who spoke when (hover to see who was speaking, click to play from that point), and tone over time.
-- **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript.
+- **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript. Right-click (or use the ⋯ button) to **hide** it in this recording or everywhere, or **rename** how it's shown (say, a client's name as “Client A”). Manage hidden and renamed topics in Settings → Hot topics. This only changes hot topics, in the app, exported insights and the MCP server; the words still appear in the transcript, chat and AI debrief.
 - **Speaker table:** share, turns, longest turn, pace, questions, filler words, interruptions and tone for each speaker.
 
 **AI coaching (Apple Intelligence, on-device):** on macOS 26 or later with Apple Intelligence turned on, two more things are available. Both are cached with the recording and flagged *out of date* if you later change speakers or the session type.

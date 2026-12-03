@@ -54,11 +54,81 @@ public struct TonePoint: Identifiable, Sendable, Hashable {
 }
 
 public struct Topic: Identifiable, Sendable, Hashable {
+    /// As shown (after any rename).
     public var phrase: String
     public var mentions: Int
     public var firstMention: Double
     public var speakerKeys: [String]
-    public var id: String { phrase }
+    /// As found in the transcript (what hiding and renaming act on, and what to search for).
+    public var originalPhrase: String
+    public var id: String { originalPhrase }
+
+    public init(phrase: String, mentions: Int, firstMention: Double, speakerKeys: [String], originalPhrase: String? = nil) {
+        self.phrase = phrase
+        self.mentions = mentions
+        self.firstMention = firstMention
+        self.speakerKeys = speakerKeys
+        self.originalPhrase = originalPhrase ?? phrase
+    }
+}
+
+/// Topics you've hidden or renamed (per recording and/or everywhere).
+public struct TopicFilter: Sendable, Hashable {
+    /// Lower-cased words or phrases never shown as topics. A hidden single word also hides any
+    /// phrase containing it ("acme" hides "acme project").
+    public var hidden: Set<String>
+    /// Lower-cased phrase -> how to show it.
+    public var renames: [String: String]
+
+    public init(hidden: Set<String> = [], renames: [String: String] = [:]) {
+        self.hidden = Set(hidden.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        self.renames = Dictionary(
+            renames.map { ($0.key.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), $0.value) },
+            uniquingKeysWith: { a, _ in a })
+    }
+
+    public func hides(_ phrase: String) -> Bool {
+        let p = phrase.lowercased()
+        let words = Set(p.split(separator: " ").map(String.init))
+        return hidden.contains { h in p == h || (h.contains(" ") ? p.contains(h) : words.contains(h)) }
+    }
+
+    public func display(_ phrase: String) -> String { renames[phrase.lowercased()] ?? phrase }
+
+    /// Settings keys (the app's defaults domain; the MCP server reads the same ones).
+    public static let hiddenKey = "hiddenTopics"
+    public static let renamesKey = "topicRenames"
+
+    /// The filter for one recording: hidden everywhere, plus hidden in this recording, plus renames.
+    public static func forRecording(_ t: Transcript, hiddenText: String, renamesText: String) -> TopicFilter {
+        TopicFilter(hidden: list(hiddenText).union((t.hiddenTopics ?? []).map { $0.lowercased() }),
+                    renames: renames(renamesText))
+    }
+
+    /// Parse "original = shown" lines.
+    public static func renames(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let eq = line.firstIndex(of: "=") else { continue }
+            let from = line[..<eq].trimmingCharacters(in: .whitespaces).lowercased()
+            let to = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+            if !from.isEmpty, !to.isEmpty { out[from] = to }
+        }
+        return out
+    }
+
+    /// Write renames back as sorted "original = shown" lines.
+    public static func renamesText(_ renames: [String: String]) -> String {
+        renames.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "\n")
+    }
+
+    /// Write a hidden list back as sorted lines.
+    public static func listText(_ items: Set<String>) -> String { items.sorted().joined(separator: "\n") }
+
+    /// Parse the newline-separated list kept in settings.
+    public static func list(_ text: String) -> Set<String> {
+        Set(text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+    }
 }
 
 public struct CoachingTip: Identifiable, Sendable, Hashable {
@@ -113,7 +183,8 @@ public enum InsightsEngine {
         meKey: String?,
         corpus: [Transcript] = [],
         toneScorer: ((String) -> Double?)? = nil,
-        includeTopics: Bool = true
+        includeTopics: Bool = true,
+        topicFilter: TopicFilter = TopicFilter()
     ) -> SessionInsights {
         let scorer = toneScorer ?? NaturalLanguageTone.makeScorer()
         let utterances = t.utterances.sorted { $0.start < $1.start }
@@ -224,7 +295,7 @@ public enum InsightsEngine {
             timeline: timeline(utterances),
             tone: tone,
             overallTone: overallTone,
-            topics: includeTopics ? TopicExtractor.topics(for: t, corpus: corpus) : [],
+            topics: includeTopics ? TopicExtractor.topics(for: t, corpus: corpus, filter: topicFilter) : [],
             tips: []
         )
         insights.focusKeys = focusKeys(insights)
@@ -451,7 +522,7 @@ enum TopicExtractor {
         "everyone", "someone", "anyone", "person", "man", "woman", "thanks", "thank", "hello", "hi", "morning",
     ]
 
-    static func topics(for t: Transcript, corpus: [Transcript], limit: Int = 8) -> [Topic] {
+    static func topics(for t: Transcript, corpus: [Transcript], limit: Int = 8, filter: TopicFilter = TopicFilter()) -> [Topic] {
         let names = Set(t.speakers.flatMap { $0.name.lowercased().split(separator: " ").map(String.init) })
         var mentions: [String: Int] = [:], first: [String: Double] = [:], who: [String: Set<String>] = [:]
 
@@ -502,7 +573,7 @@ enum TopicExtractor {
             return log(Double(others.count + 1) / Double(df + 1)) + 1
         }
 
-        var candidates = mentions.filter { $0.value >= 2 }
+        var candidates = mentions.filter { $0.value >= 2 && !filter.hides($0.key) }
         // Drop single words that mostly appear inside a frequent longer phrase.
         for (phrase, count) in candidates where phrase.contains(" ") {
             for part in phrase.split(separator: " ").map(String.init) {
@@ -514,7 +585,7 @@ enum TopicExtractor {
             .map { (phrase: $0.key, score: Double($0.value) * idf($0.key) * ($0.key.contains(" ") ? 1.3 : 1)) }
             .sorted { $0.score != $1.score ? $0.score > $1.score : $0.phrase < $1.phrase }
             .prefix(limit)
-            .map { Topic(phrase: $0.phrase, mentions: mentions[$0.phrase] ?? 0, firstMention: first[$0.phrase] ?? 0,
-                         speakerKeys: Array(who[$0.phrase] ?? []).sorted()) }
+            .map { Topic(phrase: filter.display($0.phrase), mentions: mentions[$0.phrase] ?? 0, firstMention: first[$0.phrase] ?? 0,
+                         speakerKeys: Array(who[$0.phrase] ?? []).sorted(), originalPhrase: $0.phrase) }
     }
 }

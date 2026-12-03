@@ -146,6 +146,8 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     public var aiAnalysisKey: String?
     /// Same, for the mood labels.
     public var aiMoodsKey: String?
+    /// Words or phrases hidden from this recording's hot topics.
+    public var hiddenTopics: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -184,7 +186,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, sourcePath, createdAt, recordedAt, duration, modelName, speakers, utterances
         case folderID, chat, sectionNotes, summary, vocabularyCorrections, sessionType, meSpeakerKey
-        case aiDebrief, aiMoods, aiAnalysisKey, aiMoodsKey
+        case aiDebrief, aiMoods, aiAnalysisKey, aiMoodsKey, hiddenTopics
     }
 
     /// Tolerant decoding so files written by older versions keep loading.
@@ -211,6 +213,7 @@ public struct Transcript: Codable, Identifiable, Hashable, Sendable {
         aiMoods = (try? c.decodeIfPresent([MoodSection].self, forKey: .aiMoods)) ?? nil
         aiAnalysisKey = try? c.decodeIfPresent(String.self, forKey: .aiAnalysisKey)
         aiMoodsKey = try? c.decodeIfPresent(String.self, forKey: .aiMoodsKey)
+        hiddenTopics = try? c.decodeIfPresent([String].self, forKey: .hiddenTopics)
     }
 
     /// The session type in effect: the recording's own, else its folder's, else General.
