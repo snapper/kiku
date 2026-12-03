@@ -30,6 +30,7 @@ extension NSColor {
 
 struct TranscriptView: View {
     @EnvironmentObject private var store: TranscriptStore
+    @AppStorage(DemoCopy.replacementsKey) private var demoReplacementsText = ""
     @EnvironmentObject private var model: AppModel
     @StateObject private var player = AudioPlayer()
     let transcriptID: UUID
@@ -97,6 +98,11 @@ struct TranscriptView: View {
                         Divider()
                         Button("Re-transcribe with Current Settings") { model.retranscribe(transcript.id) }
                             .disabled(!FileManager.default.fileExists(atPath: transcript.sourcePath))
+                        Button("Make Demo Copy") {
+                            if let id = store.makeDemoCopy(of: transcript.id) { model.selection = .transcript(id) }
+                        }
+                        .disabled(DemoCopy.parse(demoReplacementsText).isEmpty)
+                        .help("Duplicate this recording with the word replacements from Settings → Demo copies")
                         Divider()
                         ForEach(ExportFormat.allCases) { format in
                             Button("Export \(format.label)…") { export(transcript, as: format) }

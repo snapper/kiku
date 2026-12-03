@@ -128,7 +128,9 @@ Every recording has an **Insights** tab next to the transcript (use the switch i
   | Team meeting | the group | balance, quiet voices, interruptions |
 
 - **Charts:** talk time by speaker, a timeline of who spoke when (hover to see who was speaking, click to play from that point), and tone over time.
-- **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript. Right-click (or use the ⋯ button) to **hide** it in this recording or everywhere, or **rename** how it's shown (say, a client's name as “Client A”). Manage hidden and renamed topics in Settings → Hot topics. This only changes hot topics, in the app, exported insights and the MCP server; the words still appear in the transcript, chat and AI debrief.
+- **Hot topics:** the phrases that came up most, weighted towards ones that are distinctive for this session compared with your other recordings. Click a topic to find it in the transcript. Right-click (or use the ⋯ button) to **hide** it in this recording or everywhere, or **rename** how it's shown (say, a client's name as “Client A”). Manage hidden and renamed topics in Settings → Hot topics.
+
+- **Demo copies:** list word replacements in Settings → Demo copies (e.g. `Hani = Alex`), then use Share → Make Demo Copy (or right-click a recording in the sidebar). kiku duplicates the recording with the words replaced in the title, speaker names, transcript, topics, chat and exports. The original is untouched, and the audio still says the original words. Delete the copy when you're done. This only changes hot topics, in the app, exported insights and the MCP server; the words still appear in the transcript, chat and AI debrief.
 - **Speaker table:** share, turns, longest turn, pace, questions, filler words, interruptions and tone for each speaker.
 
 **AI coaching (Apple Intelligence, on-device):** on macOS 26 or later with Apple Intelligence turned on, two more things are available. Both are cached with the recording and flagged *out of date* if you later change speakers or the session type.

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("recogniseVoices") private var recogniseVoices = true
     @AppStorage(TopicFilter.hiddenKey) private var hiddenTopicsText = ""
     @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
+    @AppStorage(DemoCopy.replacementsKey) private var demoReplacementsText = ""
 
     var body: some View {
         Form {
@@ -90,6 +91,27 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Demo copies") {
+                Text("Words to replace when you make a demo copy of a recording (Share → Make Demo Copy, or right-click it in the sidebar). One per line as “word = replacement”; list other spellings with commas, e.g. “Hani, Hanni = Alex”. Whole words only, any capitalisation. The original recording isn't changed, and the audio still says the original words.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $demoReplacementsText)
+                    .font(.body.monospaced())
+                    .frame(minHeight: 70)
+                    .overlay(alignment: .topLeading) {
+                        if demoReplacementsText.isEmpty {
+                            Text("Hani = Alex\nAsh = Michael")
+                                .font(.body.monospaced())
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 1)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel("Demo replacements")
             }
 
             Section("Voice signatures") {

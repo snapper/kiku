@@ -270,6 +270,7 @@ struct SidebarView: View {
 
 struct RecordingRow: View {
     @EnvironmentObject private var store: TranscriptStore
+    @AppStorage(DemoCopy.replacementsKey) private var demoReplacementsText = ""
     @EnvironmentObject private var model: AppModel
     let transcript: Transcript
 
@@ -290,6 +291,10 @@ struct RecordingRow: View {
             Button("Show Audio in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([transcript.sourceURL])
             }
+            Button("Make Demo Copy") {
+                if let id = store.makeDemoCopy(of: transcript.id) { model.selection = .transcript(id) }
+            }
+            .disabled(DemoCopy.parse(demoReplacementsText).isEmpty)
             Divider()
             Button("Delete Transcript", role: .destructive) {
                 if model.selection == .transcript(transcript.id) { model.selection = nil }

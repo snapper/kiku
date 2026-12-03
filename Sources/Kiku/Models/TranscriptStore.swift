@@ -75,6 +75,21 @@ final class TranscriptStore: ObservableObject {
         upsert(t)
     }
 
+    /// Demo replacements from Settings ("Hani = Alex").
+    var demoReplacements: [Replacement] {
+        DemoCopy.parse(UserDefaults.standard.string(forKey: DemoCopy.replacementsKey) ?? "")
+    }
+
+    /// Duplicate a recording with the demo replacements applied. The original is untouched.
+    @discardableResult
+    func makeDemoCopy(of id: UUID) -> UUID? {
+        guard let t = transcript(id) else { return nil }
+        let copy = DemoCopy.make(t, rules: demoReplacements)
+        upsert(copy)
+        AppLog.info("demo", "made demo copy of \(t.id) with \(demoReplacements.count) replacement(s)")
+        return copy.id
+    }
+
     func delete(_ id: UUID) {
         transcripts.removeAll { $0.id == id }
         try? FileManager.default.removeItem(at: LibraryPaths.transcriptFile(id))
