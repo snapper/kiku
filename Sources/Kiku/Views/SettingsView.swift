@@ -103,7 +103,7 @@ struct SettingsView: View {
                     .frame(minHeight: 70)
                     .overlay(alignment: .topLeading) {
                         if demoReplacementsText.isEmpty {
-                            Text("Rowan = Casey\nAsh = Morgan")
+                            Text("Rowan = Casey\nKit = Morgan")
                                 .font(.body.monospaced())
                                 .foregroundStyle(.tertiary)
                                 .padding(.top, 1)
