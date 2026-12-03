@@ -3,22 +3,23 @@ import SwiftUI
 
 /// People kiku recognises by voice: rename, mark yourself, see their recordings, or forget them.
 ///
-/// Opening this screen blanked the whole window on macOS 27 with nothing logged. This version
-/// has no alerts (rename/forget use sheets, as the folder vocabulary editor does) and a hidden
-/// switch for narrowing it down:
+/// Opening this screen blanked the whole window on macOS 27 with nothing logged. Tests showed a
+/// plain text screen works while the full screen with sheets attached doesn't, so the default
+/// has no presentation modifiers at all (rename and forget happen inline). A hidden switch
+/// isolates the rest if needed:
 ///
-///     defaults write com.tincrane.kiku debugPeopleVariant -int 1   # a single line of text
-///     defaults write com.tincrane.kiku debugPeopleVariant -int 2   # full screen, no sheets
-///     defaults delete com.tincrane.kiku debugPeopleVariant         # normal
+///     defaults write com.tincrane.kiku debugPeopleVariant -int N   (then ⌘2)
+///     1 plain text · 2 header only · 3 header without the switch · 4 list only
+///     5 header + list, no actions · 6 the previous version with sheets
+///     defaults delete com.tincrane.kiku debugPeopleVariant         (normal)
 struct PeopleView: View {
     @AppStorage("debugPeopleVariant") private var variant = 0
 
     var body: some View {
-        Group {
-            variantView
-        }
-        .onAppear { AppLog.info("people", "People screen appeared (variant \(variant))") }
-        .onDisappear { AppLog.info("people", "People screen disappeared") }
+        variantView
+            .navigationTitle("People")
+            .onAppear { AppLog.info("people", "People screen appeared (variant \(variant))") }
+            .onDisappear { AppLog.info("people", "People screen disappeared") }
     }
 
     @ViewBuilder
@@ -27,15 +28,187 @@ struct PeopleView: View {
         case 1:
             Text("People (test variant 1: plain text)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle("People")
         case 2:
-            PeopleContent(allowsActions: false)
-        default:
+            VStack(alignment: .leading, spacing: 0) {
+                PeopleHeader(showsToggle: true)
+                Spacer()
+            }
+        case 3:
+            VStack(alignment: .leading, spacing: 0) {
+                PeopleHeader(showsToggle: false)
+                Spacer()
+            }
+        case 4:
+            PeopleList(allowsActions: false)
+        case 5:
+            VStack(alignment: .leading, spacing: 0) {
+                PeopleHeader(showsToggle: true)
+                Divider()
+                PeopleList(allowsActions: false)
+            }
+        case 6:
             PeopleContent(allowsActions: true)
+        default:
+            VStack(alignment: .leading, spacing: 0) {
+                PeopleHeader(showsToggle: true)
+                Divider()
+                PeopleList(allowsActions: true)
+            }
         }
     }
 }
 
+private struct PeopleHeader: View {
+    @EnvironmentObject private var store: TranscriptStore
+    @AppStorage("recogniseVoices") private var recogniseVoices = true
+    let showsToggle: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("People", systemImage: "person.2.wave.2").font(.title2.weight(.semibold))
+                Spacer()
+                if showsToggle {
+                    Toggle("Recognise voices", isOn: $recogniseVoices)
+                        .help("Name known voices automatically in new recordings")
+                }
+            }
+            if !store.people.isEmpty {
+                Text("\(store.people.count) \(store.people.count == 1 ? "person" : "people") recognised by voice")
+                    .font(.subheadline)
+            }
+            Text("kiku learns a voice when you name a speaker, then names that person in future recordings. A “?” means it isn't sure: click the speaker to confirm or correct it, and corrections improve matching. Voiceprints stay on this Mac.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+    }
+}
+
+/// The people list with inline actions: no sheets, alerts or dialogs.
+private struct PeopleList: View {
+    @EnvironmentObject private var store: TranscriptStore
+    @EnvironmentObject private var model: AppModel
+    let allowsActions: Bool
+
+    @State private var renamingID: UUID?
+    @State private var draftName = ""
+    @State private var confirmingForgetID: UUID?
+    @State private var confirmingForgetAll = false
+
+    private var sortedPeople: [Person] {
+        store.people.sorted {
+            if $0.isMe != $1.isMe { return $0.isMe }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        if store.people.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "person.wave.2")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text("No voices learned yet").font(.headline)
+                Text("Name a speaker in a recording made with kiku 0.7 or later, and they'll appear here. For older recordings, use Share → Re-transcribe once: everyone you've already named is learned.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420)
+            }
+            .padding(40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(sortedPeople) { person in
+                            row(person)
+                            Divider()
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                if allowsActions {
+                    Divider()
+                    HStack(spacing: 10) {
+                        Spacer()
+                        if confirmingForgetAll {
+                            Text("Delete every voiceprint? Names in transcripts stay.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Button("Cancel") { confirmingForgetAll = false }
+                            Button("Forget All Voices", role: .destructive) {
+                                store.forgetAllVoices()
+                                confirmingForgetAll = false
+                            }
+                        } else {
+                            Button("Forget All Voices…") { confirmingForgetAll = true }
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ person: Person) -> some View {
+        let recordings = store.recordings(of: person.id)
+        VStack(alignment: .leading, spacing: 8) {
+            PersonRow(
+                person: person,
+                recordings: recordings,
+                allowsActions: allowsActions && renamingID != person.id && confirmingForgetID != person.id,
+                onRename: {
+                    draftName = person.name
+                    confirmingForgetID = nil
+                    renamingID = person.id
+                },
+                onToggleMe: { store.setPersonIsMe(person.id, !person.isMe) },
+                onOpen: { model.selection = .transcript($0) },
+                onForget: {
+                    renamingID = nil
+                    confirmingForgetID = person.id
+                })
+            if renamingID == person.id {
+                HStack(spacing: 8) {
+                    TextField("Name", text: $draftName)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
+                        .onSubmit { saveRename(person) }
+                    Button("Cancel") { renamingID = nil }
+                    Button("Rename") { saveRename(person) }
+                }
+                Text("Updates their name in every recording where their voice is linked.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 8)
+            }
+            if confirmingForgetID == person.id {
+                HStack(spacing: 8) {
+                    Text("Forget \(person.name)'s voice? Their name stays in transcripts.")
+                        .font(.callout)
+                    Spacer()
+                    Button("Cancel") { confirmingForgetID = nil }
+                    Button("Forget Voice", role: .destructive) {
+                        store.forgetPerson(person.id)
+                        confirmingForgetID = nil
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func saveRename(_ person: Person) {
+        store.renamePerson(person.id, to: draftName)
+        renamingID = nil
+    }
+}
+
+/// The previous version (sheets attached), kept as test variant 6.
 private struct PeopleContent: View {
     @EnvironmentObject private var store: TranscriptStore
     @EnvironmentObject private var model: AppModel
