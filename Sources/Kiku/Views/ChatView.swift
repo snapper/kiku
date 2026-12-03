@@ -199,6 +199,7 @@ struct ChatView: View {
                 store.update(t.id) {
                     $0.sectionNotes = t.sectionNotes
                     $0.summary = t.summary
+                    $0.summaryVersion = t.summaryVersion
                 }
             }
             isThinking = false

@@ -42,6 +42,8 @@ final class ChatEngine {
     private let contextBudget = 6_000
     private let historyBudget = 1_200
     private let sectionChars = 5_000
+    /// Bump when the way summaries are built changes, so old cached ones are rebuilt.
+    static let summaryVersion = 2
 
     /// Transcripts with any newly computed caches (section notes / summaries) filled in.
     private(set) var transcripts: [KikuCore.Transcript]
@@ -80,10 +82,12 @@ final class ChatEngine {
     }
 
     private func answer(question: String, history: [ChatMessage], budget: Int) async throws -> String {
-        let (label, material) = try await buildContext(question: question, budget: budget)
+        // The chat so far shares the model's small window with the transcript material, so it
+        // comes out of the same budget (otherwise follow-up questions overflow and get less material).
+        let historyText = renderHistory(history)
+        let (label, material) = try await buildContext(question: question, budget: budget - historyText.count)
 
         var prompt = "\(label):\n\n\(material)\n\n"
-        let historyText = renderHistory(history)
         if !historyText.isEmpty { prompt += "Earlier in this chat:\n\(historyText)\n\n" }
         prompt += "Question: \(question)"
 
@@ -145,7 +149,10 @@ final class ChatEngine {
         let joined = notes.joined(separator: "\n")
         if joined.count <= limit { return joined }
 
-        if let summary = transcripts[idx].summary, summary.count <= limit { return summary }
+        if let summary = transcripts[idx].summary, summary.count <= limit,
+           transcripts[idx].summaryVersion == Self.summaryVersion {
+            return summary
+        }
 
         await status("Condensing notes for “\(transcripts[idx].title)”…")
         var texts = notes
@@ -164,8 +171,11 @@ final class ChatEngine {
             }
             texts = next
         }
-        let summary = String(texts.joined(separator: "\n").prefix(limit))
+        // If the model didn't shorten enough, trim every part a little rather than cutting off the
+        // end of the meeting.
+        let summary = Self.fairTrim(texts, limit: limit)
         transcripts[idx].summary = summary
+        transcripts[idx].summaryVersion = Self.summaryVersion
         return summary
     }
 
@@ -232,6 +242,23 @@ final class ChatEngine {
         }
         if !current.isEmpty { batches.append(current) }
         return batches
+    }
+
+    /// Join `texts` within `limit` characters, giving each the same share so the whole recording
+    /// stays covered (a plain prefix would drop everything after the first few parts).
+    static func fairTrim(_ texts: [String], limit: Int) -> String {
+        let joined = texts.joined(separator: "\n")
+        guard joined.count > limit, !texts.isEmpty else { return joined }
+        let share = max(40, (limit - texts.count) / texts.count)
+        return texts.map { t in
+            guard t.count > share else { return t }
+            let cut = t.prefix(share)
+            // End at a line or sentence break when there is one reasonably close.
+            if let i = cut.lastIndex(where: { $0 == "\n" || $0 == "." }), cut.distance(from: cut.startIndex, to: i) > share / 2 {
+                return String(cut[...i])
+            }
+            return String(cut) + "…"
+        }.joined(separator: "\n")
     }
 
     static func isBroad(_ question: String) -> Bool {
@@ -309,7 +336,9 @@ enum FoundationModelsBackend {
         // which the default filter often refuses as "likely to be unsafe".
         let session = OnDeviceModel.session(instructions: instructions, permissive: true)
         do {
-            let response = try await session.respond(to: prompt)
+            // Greedy decoding: the same question over the same material gives the same answer, and
+            // the small model sticks closer to the text than with random sampling.
+            let response = try await session.respond(to: prompt, options: GenerationOptions(sampling: .greedy))
             return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             throw OnDeviceModel.map(error)
