@@ -49,11 +49,7 @@ struct PeopleView: View {
         case 6:
             PeopleContent(allowsActions: true)
         default:
-            VStack(alignment: .leading, spacing: 0) {
-                PeopleHeader(showsToggle: true)
-                Divider()
-                PeopleList(allowsActions: true)
-            }
+            PeopleList(allowsActions: true, showsHeader: true)
         }
     }
 }
@@ -79,10 +75,12 @@ private struct PeopleHeader: View {
                 Text("\(store.people.count) \(store.people.count == 1 ? "person" : "people") recognised by voice")
                     .font(.subheadline)
             }
+            // No .fixedSize(vertical:) here: outside a scroll view it made this paragraph report
+            // a huge minimum height (one word per line at the narrowest width), the window
+            // couldn't satisfy it and drew nothing at all. Inside a ScrollView it wraps normally.
             Text("kiku learns a voice when you name a speaker, then names that person in future recordings. A “?” means it isn't sure: click the speaker to confirm or correct it, and corrections improve matching. Voiceprints stay on this Mac.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
     }
@@ -93,6 +91,8 @@ private struct PeopleList: View {
     @EnvironmentObject private var store: TranscriptStore
     @EnvironmentObject private var model: AppModel
     let allowsActions: Bool
+    /// Put the header inside the same scroll view as the rows (keeps the window's layout sane).
+    var showsHeader = false
 
     @State private var renamingID: UUID?
     @State private var draftName = ""
@@ -108,29 +108,41 @@ private struct PeopleList: View {
 
     var body: some View {
         if store.people.isEmpty {
-            VStack(spacing: 10) {
-                Image(systemName: "person.2")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text("No voices learned yet").font(.headline)
-                Text("Name a speaker in a recording made with kiku 0.7 or later, and they'll appear here. For older recordings, use Share → Re-transcribe once: everyone you've already named is learned.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 420)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if showsHeader {
+                        PeopleHeader(showsToggle: true)
+                        Divider()
+                    }
+                    VStack(spacing: 10) {
+                        Image(systemName: "person.2")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text("No voices learned yet").font(.headline)
+                        Text("Name a speaker in a recording made with kiku 0.7 or later, and they'll appear here. For older recordings, use Share → Re-transcribe once: everyone you've already named is learned.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: 420)
+                    }
+                    .padding(40)
+                    .frame(maxWidth: .infinity)
+                }
             }
-            .padding(40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        if showsHeader {
+                            PeopleHeader(showsToggle: true)
+                            Divider()
+                        }
                         ForEach(sortedPeople) { person in
                             row(person)
+                                .padding(.horizontal, 16)
                             Divider()
                         }
                     }
-                    .padding(.horizontal, 16)
                 }
                 if allowsActions {
                     Divider()
