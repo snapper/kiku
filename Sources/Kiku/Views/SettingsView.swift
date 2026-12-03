@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(TopicFilter.hiddenKey) private var hiddenTopicsText = ""
     @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
     @AppStorage(DemoCopy.replacementsKey) private var demoReplacementsText = ""
+    @AppStorage(ChatPreparer.enabledKey) private var prepareChatNotes = true
 
     var body: some View {
         Form {
@@ -151,6 +152,11 @@ struct SettingsView: View {
                     Label(why, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
+                Toggle("Get long recordings ready for chat in the background", isOn: $prepareChatNotes)
+                Text("After transcribing, or when you open a recording, kiku reads it with the on-device model and saves notes, so “summarise this” and other broad questions answer quickly. It pauses while you chat. Turn off to save battery.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Accessible transcripts") {

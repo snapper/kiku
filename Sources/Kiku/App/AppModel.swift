@@ -179,6 +179,8 @@ final class AppModel: ObservableObject {
                 // Voice signatures: learn from carried-over names, then recognise known voices.
                 store.applyVoiceSignatures(to: &transcript)
                 store.upsert(transcript)
+                // Read it for chat in the background, so the first summary question is quick.
+                ChatPreparer.shared.enqueue(transcript.id, store: store)
                 jobs.removeAll { $0.id == id }
                 if selection == .job(id) || selection == nil {
                     selection = .transcript(transcript.id)

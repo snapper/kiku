@@ -127,6 +127,8 @@ struct TranscriptView: View {
                 AICoach.prewarm()  // so the first chat question or AI coaching isn't slow
             }
             .onDisappear { player.stop() }
+            // Older recordings get ready for chat when you open them.
+            .task(id: transcript.id) { ChatPreparer.shared.enqueue(transcript.id, store: store) }
         }
     }
 

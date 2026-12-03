@@ -10,11 +10,14 @@ enum ChatScope: Equatable {
 
 struct ChatView: View {
     @EnvironmentObject private var store: TranscriptStore
+    @ObservedObject private var preparer = ChatPreparer.shared
     let scope: ChatScope
 
     @State private var draft = ""
     @State private var isThinking = false
     @State private var status = ""
+    /// The answer so far, while it's being written.
+    @State private var partial = ""
     @State private var availability = ChatEngine.availability
     @FocusState private var inputFocused: Bool
 
@@ -56,14 +59,21 @@ struct ChatView: View {
                             MessageBubble(message: m).id(m.id)
                         }
                         if isThinking {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(status.isEmpty ? "Thinking…" : status)
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
+                            if partial.isEmpty {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text(status.isEmpty ? "Thinking…" : status)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .id("thinking")
+                                .accessibilityElement(children: .combine)
+                            } else {
+                                // The answer appears as it's written.
+                                MessageBubble(message: ChatMessage(role: .assistant, text: partial))
+                                    .id("thinking")
+                                    .accessibilityHidden(true)  // announced once complete
                             }
-                            .id("thinking")
-                            .accessibilityElement(children: .combine)
                         }
                     }
                     .padding(14)
@@ -75,6 +85,9 @@ struct ChatView: View {
                 }
                 .onChange(of: isThinking) { _, thinking in
                     if thinking { withAnimation { proxy.scrollTo("thinking", anchor: .bottom) } }
+                }
+                .onChange(of: partial.count / 80) { _, _ in
+                    if isThinking { proxy.scrollTo("thinking", anchor: .bottom) }
                 }
             }
 
@@ -92,6 +105,16 @@ struct ChatView: View {
             Label(headerTitle, systemImage: "bubble.left.and.text.bubble.right")
                 .font(.headline)
             Spacer()
+            if case .transcript(let id) = scope, preparer.preparing == id {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(preparer.progress.isEmpty ? "Getting ready…" : "Getting ready: \(preparer.progress)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .help("kiku is reading this recording in the background so summaries and other broad questions are quick. You can ask questions now; it pauses while you chat.")
+            }
             if !messages.isEmpty {
                 Button("Clear") { clear() }
                     .buttonStyle(.borderless)
@@ -178,15 +201,19 @@ struct ChatView: View {
         append(ChatMessage(role: .user, text: question))
         isThinking = true
         status = ""
+        partial = ""
+        ChatPreparer.shared.chatStarted()
 
         let engine = ChatEngine(transcripts: scopeTranscripts) { s in status = s }
         Task { @MainActor in
             let reply: String
             do {
-                reply = try await engine.answer(question: question, history: history)
+                reply = try await engine.answer(question: question, history: history) { text in partial = text }
             } catch {
                 reply = "⚠️ \(error.localizedDescription)"
             }
+            ChatPreparer.shared.chatFinished()
+            partial = ""
             append(ChatMessage(role: .assistant, text: reply))
             AccessibilityNotification.Announcement("Answer ready").post()
 
@@ -201,6 +228,7 @@ struct ChatView: View {
                     $0.summary = t.summary
                     $0.summaryVersion = t.summaryVersion
                 }
+                ChatPreparer.shared.enqueue(t.id, store: store)
             }
             isThinking = false
             inputFocused = true

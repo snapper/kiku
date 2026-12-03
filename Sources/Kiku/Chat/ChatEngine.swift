@@ -69,19 +69,53 @@ final class ChatEngine {
 
     // MARK: - Answering
 
-    func answer(question: String, history: [ChatMessage]) async throws -> String {
+    /// `onPartial` receives the answer so far while it's being written (the whole text each time).
+    func answer(
+        question: String, history: [ChatMessage], onPartial: (@MainActor (String) -> Void)? = nil
+    ) async throws -> String {
         let started = Date()
         AppLog.info("chat", "question (\(question.count) chars) over \(transcripts.count) recording(s)")
         defer { AppLog.info("chat", "answer total: \(AppLog.seconds(since: started))") }
         do {
-            return try await answer(question: question, history: history, budget: contextBudget)
+            return try await answer(question: question, history: history, budget: contextBudget, onPartial: onPartial)
         } catch LLMError.contextTooLarge {
             // Token counts vary by language; retry once with a much smaller context.
-            return try await answer(question: question, history: history, budget: contextBudget * 55 / 100)
+            await onPartial?("")
+            return try await answer(
+                question: question, history: history, budget: contextBudget * 55 / 100, onPartial: onPartial)
         }
     }
 
-    private func answer(question: String, history: [ChatMessage], budget: Int) async throws -> String {
+    // MARK: - Background preparation
+
+    /// Room left for notes in a broad answer, whatever the chat history (see `answer`).
+    private var preparedSummaryLimit: Int { contextBudget - historyBudget - 200 }
+
+    /// Whether a recording is long enough to need notes, and they aren't ready yet.
+    static func needsPreparation(_ t: KikuCore.Transcript) -> Bool {
+        let engine = ChatEngine(transcripts: [t]) { _ in }
+        guard t.plainText().count > engine.contextBudget else { return false }
+        guard let notes = t.sectionNotes, !notes.isEmpty else { return true }
+        let joined = notes.joined(separator: "\n").count
+        return joined > engine.preparedSummaryLimit
+            && (t.summary == nil || t.summaryVersion != summaryVersion || (t.summary?.count ?? 0) > engine.preparedSummaryLimit)
+    }
+
+    /// Write section notes (and a condensed summary if needed) ahead of time, so the first broad
+    /// question about this recording is quick. `beforeEachCall` runs before every model call
+    /// (to wait while a chat is answering, or to stop by throwing).
+    func prepare(beforeEachCall: @escaping @MainActor () async throws -> Void) async throws {
+        self.beforeEachCall = beforeEachCall
+        defer { self.beforeEachCall = nil }
+        guard let t = transcripts.first, t.plainText().count > contextBudget else { return }
+        _ = try await condensedNotes(at: 0, limit: preparedSummaryLimit)
+    }
+
+    private var beforeEachCall: (@MainActor () async throws -> Void)?
+
+    private func answer(
+        question: String, history: [ChatMessage], budget: Int, onPartial: (@MainActor (String) -> Void)?
+    ) async throws -> String {
         // The chat so far shares the model's small window with the transcript material, so it
         // comes out of the same budget (otherwise follow-up questions overflow and get less material).
         let historyText = renderHistory(history)
@@ -92,6 +126,9 @@ final class ChatEngine {
         prompt += "Question: \(question)"
 
         await status("Thinking…")
+        if let onPartial {
+            return try await generateStreaming(instructions: Self.answerInstructions, prompt: prompt, onPartial: onPartial)
+        }
         return try await generate(instructions: Self.answerInstructions, prompt: prompt)
     }
 
@@ -272,7 +309,21 @@ final class ChatEngine {
         return cues.contains { q.contains($0) }
     }
 
+    private func generateStreaming(
+        instructions: String, prompt: String, onPartial: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            return try await AppLog.timed("chat", "streamed model call (\(prompt.count) chars)") {
+                try await FoundationModelsBackend.stream(instructions: instructions, prompt: prompt, onPartial: onPartial)
+            }
+        }
+        #endif
+        throw LLMError.unavailable("On-device chat requires macOS 26 or later.")
+    }
+
     private func generate(instructions: String, prompt: String) async throws -> String {
+        try await beforeEachCall?()
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             return try await AppLog.timed("chat", "model call (\(prompt.count) chars)") {
@@ -340,6 +391,32 @@ enum FoundationModelsBackend {
             // the small model sticks closer to the text than with random sampling.
             let response = try await session.respond(to: prompt, options: GenerationOptions(sampling: .greedy))
             return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            throw OnDeviceModel.map(error)
+        }
+    }
+
+    /// Same as `generate`, but reports the text so far as the model writes it.
+    static func stream(
+        instructions: String, prompt: String, onPartial: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
+        let session = OnDeviceModel.session(instructions: instructions, permissive: true)
+        do {
+            var latest = ""
+            var lastSent = Date.distantPast
+            let stream = session.streamResponse(to: prompt, options: GenerationOptions(sampling: .greedy))
+            for try await snapshot in stream {
+                latest = snapshot.content
+                // A few updates a second is plenty, and keeps the chat view from re-rendering per token.
+                if Date().timeIntervalSince(lastSent) > 0.12 {
+                    lastSent = Date()
+                    let text = latest
+                    await onPartial(text)
+                }
+            }
+            let text = latest.trimmingCharacters(in: .whitespacesAndNewlines)
+            await onPartial(text)
+            return text
         } catch {
             throw OnDeviceModel.map(error)
         }

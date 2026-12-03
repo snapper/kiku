@@ -93,6 +93,7 @@ final class TranscriptStore: ObservableObject {
         guard let t = transcript(id) else { return nil }
         let copy = DemoCopy.make(t, rules: demoReplacements)
         upsert(copy)
+        ChatPreparer.shared.enqueue(copy.id, store: self)
         AppLog.info("demo", "made demo copy of \(t.id) with \(demoReplacements.count) replacement(s)")
         return copy.id
     }
