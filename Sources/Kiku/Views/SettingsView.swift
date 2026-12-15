@@ -11,6 +11,10 @@ struct SettingsView: View {
     @AppStorage(TopicFilter.renamesKey) private var topicRenamesText = ""
     @AppStorage(DemoCopy.replacementsKey) private var demoReplacementsText = ""
     @AppStorage(ChatPreparer.enabledKey) private var prepareChatNotes = true
+    @AppStorage(WatchFolder.enabledKey) private var watchFolderEnabled = false
+    @AppStorage(WatchFolder.pathKey) private var watchFolderPath = ""
+    @AppStorage(WatchFolder.filingKey) private var watchFolderFiling = ""
+    @ObservedObject private var watchFolder = WatchFolder.shared
 
     var body: some View {
         Form {
@@ -29,6 +33,34 @@ struct SettingsView: View {
                 Text("Models download once from Hugging Face on first use, then run offline on the Neural Engine.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Watch folder") {
+                Toggle("Transcribe new files that appear in a folder", isOn: $watchFolderEnabled)
+                HStack {
+                    Text(watchFolderPath.isEmpty ? WatchFolder.defaultPath : watchFolderPath)
+                        .font(.callout.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button("Choose…", action: chooseWatchFolder)
+                    Button("Show in Finder") { WatchFolder.shared.reveal() }
+                }
+                Picker("File new recordings into", selection: $watchFolderFiling) {
+                    Text("Unfiled").tag("")
+                    ForEach(store.folders) { f in Text(f.name).tag(f.id.uuidString) }
+                }
+                if let problem = watchFolder.problem, watchFolderEnabled {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("While kiku is open, audio and video files saved into this folder are transcribed automatically, then moved into its “Transcribed” subfolder (keep them there: transcripts play from them). Files still being recorded or downloaded are left until they're finished. Point Audio Hijack's output here, or save Plaud downloads here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Custom vocabulary") {
@@ -274,5 +306,20 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             store.markdownMirrorPath = url.path
         }
+    }
+}
+
+extension SettingsView {
+    /// Pick the watch folder (an open panel, not a sheet).
+    fileprivate func chooseWatchFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Watch This Folder"
+        panel.directoryURL = WatchFolder.folderURL.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        watchFolderPath = url.path
     }
 }

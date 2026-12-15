@@ -64,13 +64,14 @@ final class AppModel: ObservableObject {
         enqueue(urls, filingInto: currentFolder)
     }
 
-    /// Queue files for transcription, filed into `folder` (nil = Unfiled).
-    func enqueue(_ urls: [URL], filingInto folder: UUID?) {
+    /// Queue files for transcription, filed into `folder` (nil = Unfiled). `select` shows the
+    /// first job (off for the watch folder, so the screen doesn't jump while you're working).
+    func enqueue(_ urls: [URL], filingInto folder: UUID?, select: Bool = true) {
         let accepted = urls.filter { Self.supportedExtensions.contains($0.pathExtension.lowercased()) }
         guard !accepted.isEmpty else { return }
         let newJobs = accepted.map { Job(url: $0, folderID: folder) }
         jobs.append(contentsOf: newJobs)
-        if selection == nil || selection == .library, let first = newJobs.first {
+        if select, selection == nil || selection == .library, let first = newJobs.first {
             selection = .job(first.id)
         }
         startWorkerIfNeeded()

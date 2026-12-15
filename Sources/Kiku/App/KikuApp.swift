@@ -25,7 +25,10 @@ struct KikuApp: App {
                 // Keep ≥ sidebar min (200) + widest detail minimum (340 + 280) + dividers, or the
                 // split view squeezes into the sidebar.
                 .frame(minWidth: 860, minHeight: 560)
-                .onAppear { appDelegate.model = model }
+                .onAppear {
+                    appDelegate.model = model
+                    WatchFolder.shared.start(model: model)
+                }
         }
         .commands {
             // Navigation that works even if the sidebar can't be used.
