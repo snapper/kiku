@@ -106,7 +106,7 @@ final class WatchFolder: ObservableObject {
             }
             guard !taken.isEmpty else { return }
             AppLog.info("watch", "queued \(taken.count) new file(s) from the watch folder")
-            model.enqueue(taken, filingInto: filingFolder(model), select: false)
+            model.enqueue(taken, filingInto: filingFolder(model), select: false, automatic: true)
         } catch {
             let message = "Can't read \(folder.path): \(error.localizedDescription)"
             if problem != message {

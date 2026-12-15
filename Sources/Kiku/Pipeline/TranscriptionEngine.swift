@@ -128,6 +128,12 @@ final class TranscriptionEngine: @unchecked Sendable {
             let c = MLModelConfiguration()
             c.computeUnits = .all
             mlConfig = c
+        } else if UserDefaults.standard.object(forKey: "keepSpeakerSeparationOffGPU") as? Bool ?? true {
+            // Streaming-safe: CPU and Neural Engine only, leaving the GPU to live video apps
+            // (speech recognition already runs there). FluidAudio tests this routing on macOS 15+.
+            let c = MLModelConfiguration()
+            c.computeUnits = .cpuAndNeuralEngine
+            mlConfig = c
         }
         try await AppLog.timed("transcribe", "load speaker models") { try await diarizer.prepareModels(configuration: mlConfig) }
         try Task.checkCancellation()

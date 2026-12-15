@@ -502,11 +502,18 @@ struct FolderVocabularySheet: View {
 // MARK: - Jobs & empty state
 
 struct JobRow: View {
+    @ObservedObject private var live = LiveActivityMonitor.shared
     let job: Job
+
+    /// Watch-folder jobs held by streaming-safe mode.
+    private var held: Bool { job.state == .queued && job.automatic && live.shouldHold }
 
     var body: some View {
         HStack(spacing: 8) {
             switch job.state {
+            case .queued where held:
+                Image(systemName: "pause.circle").foregroundStyle(.secondary)
+                    .help("Waiting until you're done: \(live.summary)")
             case .queued:
                 Image(systemName: "clock").foregroundStyle(.secondary)
             case .running:
@@ -522,7 +529,7 @@ struct JobRow: View {
 
     private var stateDescription: String {
         switch job.state {
-        case .queued: return "queued"
+        case .queued: return held ? "waiting: \(live.summary)" : "queued"
         case .running(let stage): return stage.label
         case .failed(let message): return "failed: \(message)"
         }

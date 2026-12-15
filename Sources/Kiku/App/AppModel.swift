@@ -24,6 +24,8 @@ struct Job: Identifiable, Equatable {
     var folderID: UUID?
     /// When set, the result replaces this existing transcript (Re-transcribe).
     var replacing: UUID?
+    /// Queued by the watch folder rather than by you: waits while streaming-safe mode holds work.
+    var automatic = false
     var state: State = .queued
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -66,10 +68,14 @@ final class AppModel: ObservableObject {
 
     /// Queue files for transcription, filed into `folder` (nil = Unfiled). `select` shows the
     /// first job (off for the watch folder, so the screen doesn't jump while you're working).
-    func enqueue(_ urls: [URL], filingInto folder: UUID?, select: Bool = true) {
+    func enqueue(_ urls: [URL], filingInto folder: UUID?, select: Bool = true, automatic: Bool = false) {
         let accepted = urls.filter { Self.supportedExtensions.contains($0.pathExtension.lowercased()) }
         guard !accepted.isEmpty else { return }
-        let newJobs = accepted.map { Job(url: $0, folderID: folder) }
+        let newJobs = accepted.map { url -> Job in
+            var job = Job(url: url, folderID: folder)
+            job.automatic = automatic
+            return job
+        }
         jobs.append(contentsOf: newJobs)
         if select, selection == nil || selection == .library, let first = newJobs.first {
             selection = .job(first.id)
@@ -123,7 +129,10 @@ final class AppModel: ObservableObject {
 
     private func startWorkerIfNeeded() {
         guard worker == nil else { return }
-        worker = Task { [weak self] in
+        // Streaming-safe mode runs transcription at utility priority, so live audio and video
+        // apps always come first.
+        let priority: TaskPriority = LiveActivityMonitor.setting(LiveActivityMonitor.enabledKey) ? .utility : .userInitiated
+        worker = Task(priority: priority) { [weak self] in
             await self?.drainQueue()
             self?.worker = nil
             // A job may have been retried/enqueued while we were finishing up.
@@ -134,7 +143,14 @@ final class AppModel: ObservableObject {
     }
 
     private func drainQueue() async {
-        while let job = jobs.first(where: { $0.state == .queued }) {
+        while jobs.contains(where: { $0.state == .queued }) {
+            // Watch-folder jobs wait while you're live (streaming-safe mode); yours run now.
+            let hold = LiveActivityMonitor.shared.shouldHold
+            guard let job = jobs.first(where: { $0.state == .queued && !($0.automatic && hold) }) else {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { break }
+                continue
+            }
             let id = job.id
             setState(id, .running(.decodingAudio))
 

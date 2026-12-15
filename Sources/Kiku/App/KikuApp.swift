@@ -28,6 +28,7 @@ struct KikuApp: App {
                 .onAppear {
                     appDelegate.model = model
                     WatchFolder.shared.start(model: model)
+                    LiveActivityMonitor.shared.start()
                 }
         }
         .commands {

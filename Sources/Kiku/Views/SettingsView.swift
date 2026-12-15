@@ -15,6 +15,12 @@ struct SettingsView: View {
     @AppStorage(WatchFolder.pathKey) private var watchFolderPath = ""
     @AppStorage(WatchFolder.filingKey) private var watchFolderFiling = ""
     @ObservedObject private var watchFolder = WatchFolder.shared
+    @ObservedObject private var live = LiveActivityMonitor.shared
+    @AppStorage(LiveActivityMonitor.enabledKey) private var streamingSafe = true
+    @AppStorage(LiveActivityMonitor.micCameraKey) private var holdForMicCamera = true
+    @AppStorage(LiveActivityMonitor.gpuKey) private var holdForGPU = true
+    @AppStorage(LiveActivityMonitor.heatKey) private var holdForHeat = true
+    @AppStorage(LiveActivityMonitor.keepOffGPUKey) private var keepOffGPU = true
 
     var body: some View {
         Form {
@@ -33,6 +39,40 @@ struct SettingsView: View {
                 Text("Models download once from Hugging Face on first use, then run offline on the Neural Engine.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Streaming-safe mode") {
+                Toggle("Hold automatic work while I'm live", isOn: $streamingSafe)
+                Group {
+                    Toggle("When a microphone or camera is in use", isOn: $holdForMicCamera)
+                    Toggle("When the GPU is busy", isOn: $holdForGPU)
+                    Toggle("When the Mac is hot or in Low Power Mode", isOn: $holdForHeat)
+                }
+                .disabled(!streamingSafe)
+                .padding(.leading, 16)
+                Toggle("Keep speaker separation off the GPU", isOn: $keepOffGPU)
+                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 14 {
+                    Text("On macOS 14 speaker separation may still use the GPU, to avoid a Core ML bug Apple fixed in macOS 15.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Label(
+                    streamingSafe
+                        ? (live.shouldHold ? "Holding automatic work: \(live.summary)" : "Running normally")
+                        : "Off",
+                    systemImage: live.shouldHold && streamingSafe ? "pause.circle" : "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(live.shouldHold && streamingSafe ? .orange : .secondary)
+                if let gpu = live.gpuPercent {
+                    Text("GPU use now: \(gpu)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text("While you're on a call, streaming or recording, kiku waits to transcribe watch-folder files and to prepare chat notes, then catches up when you're done. Files you add yourself, chat and AI coaching still run when you ask. With this on, transcription also runs at a lower priority so live audio and video always come first. Speech recognition always uses the Neural Engine, not the GPU; the last switch keeps speaker separation there too, leaving the GPU to OBS and other video apps.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Watch folder") {

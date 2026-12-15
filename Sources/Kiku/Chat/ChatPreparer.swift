@@ -23,6 +23,10 @@ final class ChatPreparer: ObservableObject {
     /// Chats currently answering. Preparation pauses while this is above zero.
     private var busyChats = 0
 
+    /// Whether kiku is using Apple's model right now (so its own GPU use isn't mistaken for
+    /// someone else's by streaming-safe mode).
+    var isUsingModel: Bool { preparing != nil || busyChats > 0 }
+
     func chatStarted() { busyChats += 1 }
     func chatFinished() { busyChats = max(0, busyChats - 1) }
 
@@ -34,7 +38,7 @@ final class ChatPreparer: ObservableObject {
         queue.removeAll { $0 == id }
         if preparing != id { queue.insert(id, at: 0) }
         guard worker == nil else { return }
-        worker = Task { [weak self] in
+        worker = Task(priority: .background) { [weak self] in
             await self?.run()
             self?.worker = nil
         }
@@ -57,6 +61,12 @@ final class ChatPreparer: ObservableObject {
                     // Pause while you're chatting; stop if the recording changed or is gone, or if
                     // a chat already wrote the notes meanwhile.
                     while (self?.busyChats ?? 0) > 0 { try await Task.sleep(for: .milliseconds(400)) }
+                    // Streaming-safe mode: wait while you're live.
+                    if LiveActivityMonitor.shared.shouldHold {
+                        self?.progress = "paused while you're live"
+                        while LiveActivityMonitor.shared.shouldHold { try await Task.sleep(for: .seconds(3)) }
+                        self?.progress = ""
+                    }
                     guard let self, ChatPreparer.enabled, let current = self.store?.transcript(id),
                           current.utterances == t.utterances, current.speakers.map(\.name) == t.speakers.map(\.name),
                           ChatEngine.needsPreparation(current)
