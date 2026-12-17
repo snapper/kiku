@@ -17,6 +17,29 @@ final class LiveActivityMonitor: ObservableObject {
     static let heatKey = "streamingSafeHeat"
     /// Run speaker separation on the CPU and Neural Engine only (read by the pipeline).
     static let keepOffGPUKey = "keepSpeakerSeparationOffGPU"
+    /// Apps whose microphone use doesn't count (newline-separated bundle IDs), added with Ignore.
+    static let ignoredAppsKey = "streamingSafeIgnoredApps"
+
+    /// Background audio engines that capture all the time, whether or not you're live
+    /// (Rogue Amoeba's, behind Audio Hijack, SoundSource and Loopback).
+    static let alwaysIgnored: Set<String> = ["com.rogueamoeba.arkaudiod", "com.rogueamoeba.ace", "com.rogueamoeba.aceagent"]
+
+    static var ignoredApps: Set<String> {
+        let text = UserDefaults.standard.string(forKey: ignoredAppsKey) ?? ""
+        let mine = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        return alwaysIgnored.union(mine.filter { !$0.isEmpty })
+    }
+
+    /// Stop counting an app's microphone use.
+    func ignore(app bundleID: String) {
+        var list = (UserDefaults.standard.string(forKey: Self.ignoredAppsKey) ?? "")
+            .split(whereSeparator: \.isNewline).map(String.init)
+        guard !list.contains(bundleID) else { return }
+        list.append(bundleID)
+        UserDefaults.standard.set(list.joined(separator: "\n"), forKey: Self.ignoredAppsKey)
+        AppLog.info("live", "ignoring microphone use by \(bundleID)")
+        check()
+    }
 
     static func setting(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
@@ -24,6 +47,8 @@ final class LiveActivityMonitor: ObservableObject {
     @Published private(set) var reasons: [String] = []
     /// Latest overall GPU use, 0–100 (nil if macOS doesn't report it).
     @Published private(set) var gpuPercent: Int?
+    /// The app currently counted as using a microphone (for the Ignore button).
+    @Published private(set) var microphoneApp: String?
 
     var shouldHold: Bool { !reasons.isEmpty }
     var summary: String { reasons.joined(separator: ", ") }
@@ -54,7 +79,9 @@ final class LiveActivityMonitor: ObservableObject {
         var now: [String] = []
         if Self.setting(Self.enabledKey) {
             if Self.setting(Self.micCameraKey) {
-                if let who = Self.microphoneUser() { now.append(who.isEmpty ? "microphone in use" : "microphone in use (\(who))") }
+                let who = Self.microphoneUser()
+                if microphoneApp != who.flatMap({ $0.isEmpty ? nil : $0 }) { microphoneApp = who.flatMap { $0.isEmpty ? nil : $0 } }
+                if let who { now.append(who.isEmpty ? "microphone in use" : "microphone in use (\(who))") }
                 if Self.cameraInUse() { now.append("camera in use") }
             }
             if Self.setting(Self.gpuKey), updateGPU() { now.append("GPU busy") }
@@ -136,6 +163,7 @@ final class LiveActivityMonitor: ObservableObject {
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return nil }
         let me = getpid()
+        let ignored = ignoredApps
         for id in ids {
             guard uint32(id, kAudioProcessPropertyIsRunningInput) == 1 else { continue }
             var pid: pid_t = 0
@@ -144,7 +172,9 @@ final class LiveActivityMonitor: ObservableObject {
                 mSelector: kAudioProcessPropertyPID, mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain)
             if AudioObjectGetPropertyData(id, &pidAddr, 0, nil, &pidSize, &pid) == noErr, pid == me { continue }
-            return bundleID(of: id) ?? ""
+            let app = bundleID(of: id) ?? ""
+            if ignored.contains(app.lowercased()) { continue }
+            return app
         }
         return nil
     }

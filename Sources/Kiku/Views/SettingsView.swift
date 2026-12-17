@@ -64,6 +64,14 @@ struct SettingsView: View {
                     systemImage: live.shouldHold && streamingSafe ? "pause.circle" : "checkmark.circle")
                     .font(.callout)
                     .foregroundStyle(live.shouldHold && streamingSafe ? .orange : .secondary)
+                if streamingSafe, let app = live.microphoneApp {
+                    HStack {
+                        Text("Not a sign you're live?")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Ignore \(app)") { live.ignore(app: app) }
+                    }
+                }
                 if let gpu = live.gpuPercent {
                     Text("GPU use now: \(gpu)%")
                         .font(.caption.monospacedDigit())
