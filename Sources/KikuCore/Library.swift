@@ -27,6 +27,8 @@ public enum LibraryPaths {
     public static var libraryChatFile: URL { root.appendingPathComponent("library-chat.json") }
     /// People kiku recognises by voice, with their voiceprints. Stays on this Mac.
     public static var peopleFile: URL { root.appendingPathComponent("people.json") }
+    /// Files waiting to be transcribed, so the queue survives quitting.
+    public static var queueFile: URL { root.appendingPathComponent("queue.json") }
 
     public static func transcriptFile(_ id: UUID) -> URL {
         transcriptsDirectory.appendingPathComponent("\(id.uuidString).json")

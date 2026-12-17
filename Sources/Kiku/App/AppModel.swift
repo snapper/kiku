@@ -32,7 +32,12 @@ struct Job: Identifiable, Equatable {
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var jobs: [Job] = []
+    @Published var jobs: [Job] = [] {
+        // Progress updates change jobs many times a second; only save when the queue itself changes.
+        didSet {
+            if oldValue.map({ "\($0.id)\($0.automatic)" }) != jobs.map({ "\($0.id)\($0.automatic)" }) { saveQueue() }
+        }
+    }
     @Published var selection: SidebarSelection?
     /// The recording whose title is being edited in the transcript header.
     @Published var renamingRecordingID: UUID?
@@ -59,6 +64,34 @@ final class AppModel: ObservableObject {
 
     init(store: TranscriptStore) {
         self.store = store
+        // Know whether you're live before any restored watch-folder job starts.
+        LiveActivityMonitor.shared.start()
+        restoreQueue()
+    }
+
+    // MARK: - Saved queue
+
+    /// Put back anything that was waiting when kiku last quit (files that still exist).
+    private func restoreQueue() {
+        let saved = PendingJob.load()
+        guard !saved.isEmpty else { return }
+        let restored: [Job] = saved.compactMap { p in
+            guard FileManager.default.fileExists(atPath: p.path) else { return nil }
+            var job = Job(url: URL(fileURLWithPath: p.path), folderID: p.folderID)
+            job.replacing = p.replacing.flatMap { store.transcript($0) != nil ? $0 : nil }
+            job.automatic = p.automatic
+            return job
+        }
+        AppLog.info("queue", "restored \(restored.count) of \(saved.count) queued file(s) from last time")
+        jobs = restored
+        if !restored.isEmpty { startWorkerIfNeeded() }
+    }
+
+    private func saveQueue() {
+        // Failed jobs are kept too, so they can be retried after a restart.
+        PendingJob.save(jobs.map {
+            PendingJob(path: $0.url.path, folderID: $0.folderID, replacing: $0.replacing, automatic: $0.automatic)
+        })
     }
 
     /// Queue files for transcription, filed into the folder implied by the current selection.

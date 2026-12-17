@@ -109,6 +109,7 @@ final class LiveActivityMonitor: ObservableObject {
 
     func start() {
         Self.seedIgnoredAppsIfNeeded()
+        check()
         guard loop == nil else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
