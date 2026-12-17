@@ -20,19 +20,33 @@ final class LiveActivityMonitor: ObservableObject {
     /// Apps whose microphone use doesn't count (newline-separated bundle IDs), added with Ignore.
     static let ignoredAppsKey = "streamingSafeIgnoredApps"
 
-    /// Background audio engines that capture all the time, whether or not you're live
-    /// (Rogue Amoeba's, behind Audio Hijack, SoundSource and Loopback).
-    static let alwaysIgnored: Set<String> = ["com.rogueamoeba.arkaudiod", "com.rogueamoeba.ace", "com.rogueamoeba.aceagent"]
+    /// Ignored to begin with: background audio engines that capture all the time, whether or
+    /// not you're live (Rogue Amoeba's, behind Audio Hijack, SoundSource and Loopback). They go
+    /// into your ignored list once, so you can remove them like anything else.
+    static let defaultIgnored = ["com.rogueamoeba.arkaudiod", "com.rogueamoeba.ace", "com.rogueamoeba.aceagent"]
+    private static let seededKey = "streamingSafeIgnoredSeeded"
+
+    /// Add the defaults to the ignored list the first time (keeping anything already there).
+    static func seedIgnoredAppsIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: seededKey) else { return }
+        var list = (defaults.string(forKey: ignoredAppsKey) ?? "")
+            .split(whereSeparator: \.isNewline).map(String.init)
+        for id in defaultIgnored where !list.contains(where: { $0.lowercased() == id }) { list.append(id) }
+        defaults.set(list.joined(separator: "\n"), forKey: ignoredAppsKey)
+        defaults.set(true, forKey: seededKey)
+    }
 
     static var ignoredApps: Set<String> {
-        let text = UserDefaults.standard.string(forKey: ignoredAppsKey) ?? ""
-        let mine = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        return alwaysIgnored.union(mine.filter { !$0.isEmpty })
+        seedIgnoredAppsIfNeeded()
+        return Set(userIgnoredApps.map { $0.lowercased() })
     }
 
     /// Readable names for helper processes that capture on behalf of another app.
     static func friendlyName(_ bundleID: String) -> String {
         let id = bundleID.lowercased()
+        if id == "com.rogueamoeba.arkaudiod" { return "Rogue Amoeba audio engine (Audio Hijack, SoundSource, Loopback)" }
+        if id.hasPrefix("com.rogueamoeba.ace") { return "Rogue Amoeba audio capture (older versions)" }
         if id.hasPrefix("com.apple.webkit") { return "a web page in Safari or a web app" }
         if id.hasPrefix("com.google.chrome") { return "Google Chrome" }
         if id.hasPrefix("com.microsoft.edgemac") { return "Microsoft Edge" }
@@ -44,7 +58,7 @@ final class LiveActivityMonitor: ObservableObject {
         return bundleID
     }
 
-    /// Apps you've chosen to ignore (not the built-in ones).
+    /// Apps whose microphone use is ignored (the defaults plus any you added).
     static var userIgnoredApps: [String] {
         (UserDefaults.standard.string(forKey: ignoredAppsKey) ?? "")
             .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -94,6 +108,7 @@ final class LiveActivityMonitor: ObservableObject {
     private var lastLogged = ""
 
     func start() {
+        Self.seedIgnoredAppsIfNeeded()
         guard loop == nil else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
