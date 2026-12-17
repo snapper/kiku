@@ -121,6 +121,14 @@ final class AppModel: ObservableObject {
         jobs.removeAll { $0.id == jobID }
     }
 
+    /// Run a held watch-folder job anyway (treat it as one you added yourself).
+    func runNow(_ jobID: UUID) {
+        guard let i = jobs.firstIndex(where: { $0.id == jobID }) else { return }
+        jobs[i].automatic = false
+        AppLog.info("live", "running a held watch-folder job now, at your request")
+        startWorkerIfNeeded()
+    }
+
     func retry(_ jobID: UUID) {
         guard let i = jobs.firstIndex(where: { $0.id == jobID }) else { return }
         jobs[i].state = .queued

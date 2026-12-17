@@ -539,7 +539,18 @@ struct JobRow: View {
 struct JobView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var store: TranscriptStore
+    @ObservedObject private var live = LiveActivityMonitor.shared
     let job: Job
+
+    /// Jobs that will run before this one.
+    private var ahead: Int {
+        guard let i = model.jobs.firstIndex(where: { $0.id == job.id }) else { return 0 }
+        let hold = live.shouldHold
+        return model.jobs[..<i].filter {
+            if case .running = $0.state { return true }
+            return $0.state == .queued && !($0.automatic && hold)
+        }.count
+    }
 
     var body: some View {
         VStack(spacing: 18) {
@@ -560,8 +571,20 @@ struct JobView: View {
             }
 
             switch job.state {
+            case .queued where job.automatic && live.shouldHold:
+                VStack(spacing: 8) {
+                    Label("Waiting until you're done: \(live.summary)", systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
+                    Text("Streaming-safe mode holds watch-folder files while you're live. Change what counts in Settings → Streaming-safe mode.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                    Button("Transcribe Now") { model.runNow(job.id) }
+                }
             case .queued:
-                Text("Waiting in queue…").foregroundStyle(.secondary)
+                Text(ahead == 0 ? "Starting…" : "Waiting for \(ahead) recording\(ahead == 1 ? "" : "s") ahead…")
+                    .foregroundStyle(.secondary)
             case .running(let stage):
                 VStack(spacing: 8) {
                     if let f = stage.fraction {
