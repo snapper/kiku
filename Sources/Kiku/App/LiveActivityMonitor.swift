@@ -30,6 +30,20 @@ final class LiveActivityMonitor: ObservableObject {
         return alwaysIgnored.union(mine.filter { !$0.isEmpty })
     }
 
+    /// Readable names for helper processes that capture on behalf of another app.
+    static func friendlyName(_ bundleID: String) -> String {
+        let id = bundleID.lowercased()
+        if id.hasPrefix("com.apple.webkit") { return "a web page in Safari or a web app" }
+        if id.hasPrefix("com.google.chrome") { return "Google Chrome" }
+        if id.hasPrefix("com.microsoft.edgemac") { return "Microsoft Edge" }
+        if id.hasPrefix("org.mozilla.firefox") { return "Firefox" }
+        if id.hasPrefix("company.thebrowser") { return "Arc" }
+        if id == "us.zoom.xos" { return "Zoom" }
+        if id.hasPrefix("com.microsoft.teams") { return "Microsoft Teams" }
+        if id == "com.apple.facetime" || id.hasPrefix("com.apple.avconferenced") { return "FaceTime" }
+        return bundleID
+    }
+
     /// Stop counting an app's microphone use.
     func ignore(app bundleID: String) {
         var list = (UserDefaults.standard.string(forKey: Self.ignoredAppsKey) ?? "")
@@ -81,7 +95,7 @@ final class LiveActivityMonitor: ObservableObject {
             if Self.setting(Self.micCameraKey) {
                 let who = Self.microphoneUser()
                 if microphoneApp != who.flatMap({ $0.isEmpty ? nil : $0 }) { microphoneApp = who.flatMap { $0.isEmpty ? nil : $0 } }
-                if let who { now.append(who.isEmpty ? "microphone in use" : "microphone in use (\(who))") }
+                if let who { now.append(who.isEmpty ? "microphone in use" : "microphone in use (\(Self.friendlyName(who)))") }
                 if Self.cameraInUse() { now.append("camera in use") }
             }
             if Self.setting(Self.gpuKey), updateGPU() { now.append("GPU busy") }

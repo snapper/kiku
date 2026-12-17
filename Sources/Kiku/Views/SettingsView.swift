@@ -69,7 +69,8 @@ struct SettingsView: View {
                         Text("Not a sign you're live?")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Button("Ignore \(app)") { live.ignore(app: app) }
+                        Button("Ignore \(LiveActivityMonitor.friendlyName(app))") { live.ignore(app: app) }
+                            .help("Stop counting \(app) as being live. Calls you make there will no longer pause kiku either.")
                     }
                 }
                 if let gpu = live.gpuPercent {
