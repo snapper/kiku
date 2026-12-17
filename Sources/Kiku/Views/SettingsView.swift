@@ -21,6 +21,8 @@ struct SettingsView: View {
     @AppStorage(LiveActivityMonitor.gpuKey) private var holdForGPU = true
     @AppStorage(LiveActivityMonitor.heatKey) private var holdForHeat = true
     @AppStorage(LiveActivityMonitor.keepOffGPUKey) private var keepOffGPU = true
+    // Observed so the ignored list below refreshes when Ignore/Remove change it.
+    @AppStorage(LiveActivityMonitor.ignoredAppsKey) private var ignoredAppsText = ""
 
     var body: some View {
         Form {
@@ -71,6 +73,19 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                         Button("Ignore \(LiveActivityMonitor.friendlyName(app))") { live.ignore(app: app) }
                             .help("Stop counting \(app) as being live. Calls you make there will no longer pause kiku either.")
+                    }
+                }
+                let ignored = ignoredAppsText.isEmpty ? [] : LiveActivityMonitor.userIgnoredApps
+                if !ignored.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Microphone use ignored for:").font(.caption).foregroundStyle(.secondary)
+                        ForEach(ignored, id: \.self) { app in
+                            HStack {
+                                Text(LiveActivityMonitor.friendlyName(app)).font(.callout)
+                                Spacer()
+                                Button("Remove") { live.unignore(app: app) }
+                            }
+                        }
                     }
                 }
                 if let gpu = live.gpuPercent {

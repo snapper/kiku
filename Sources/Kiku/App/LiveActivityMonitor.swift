@@ -44,6 +44,20 @@ final class LiveActivityMonitor: ObservableObject {
         return bundleID
     }
 
+    /// Apps you've chosen to ignore (not the built-in ones).
+    static var userIgnoredApps: [String] {
+        (UserDefaults.standard.string(forKey: ignoredAppsKey) ?? "")
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Count an ignored app's microphone use again.
+    func unignore(app bundleID: String) {
+        let list = Self.userIgnoredApps.filter { $0.lowercased() != bundleID.lowercased() }
+        UserDefaults.standard.set(list.joined(separator: "\n"), forKey: Self.ignoredAppsKey)
+        AppLog.info("live", "counting microphone use by \(bundleID) again")
+        check()
+    }
+
     /// Stop counting an app's microphone use.
     func ignore(app bundleID: String) {
         var list = (UserDefaults.standard.string(forKey: Self.ignoredAppsKey) ?? "")
