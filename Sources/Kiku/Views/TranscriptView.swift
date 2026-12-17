@@ -330,21 +330,42 @@ struct SpeakerChip: View {
     private var isSuggested: Bool { recognition == .suggested }
 
     var body: some View {
-        Button(action: startEditing) { chipLabel }
-            .buttonStyle(.plain)
-            .help("Click to rename · \(TimeFormat.duration(speakerStat.talkTime)) talk time, \(speakerStat.wordCount) words")
-            .accessibilityLabel(accessibilityDescription)
-            .accessibilityHint("Rename this speaker. More actions in the context menu.")
-            .accessibilityAction(named: "Rename", startEditing)
-            .accessibilityAction(named: "Remove") {
-                if lines == 0 { remove(reassigningTo: nil) }
-            }
-            .accessibilityAction(named: isMe ? "This is not me" : "This is me") { toggleMe() }
-            .accessibilityAction(named: "Confirm voice match") {
-                if isVoiceMatch { store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id) }
-            }
+        accessible(chip)
             .popover(isPresented: $editing) { editor }
             .contextMenu { menu }
+    }
+
+    private var helpText: String {
+        let time: String = TimeFormat.duration(speakerStat.talkTime)
+        let words: Int = speakerStat.wordCount
+        return "Click to rename · " + time + " talk time, " + String(words) + " words"
+    }
+
+    private var meActionName: Text { Text(isMe ? "This is not me" : "This is me") }
+
+    private var chip: some View {
+        Button(action: startEditing) { chipLabel }
+            .buttonStyle(.plain)
+            .help(Text(helpText))
+    }
+
+    /// VoiceOver label and actions, applied in a separate step to keep each expression small.
+    private func accessible<V: View>(_ view: V) -> some View {
+        view
+            .accessibilityLabel(Text(accessibilityDescription))
+            .accessibilityHint(Text("Rename this speaker. More actions in the context menu."))
+            .accessibilityAction(named: Text("Rename")) { startEditing() }
+            .accessibilityAction(named: Text("Remove")) { removeIfEmpty() }
+            .accessibilityAction(named: meActionName) { toggleMe() }
+            .accessibilityAction(named: Text("Confirm voice match")) { confirmVoice() }
+    }
+
+    private func removeIfEmpty() {
+        if lines == 0 { remove(reassigningTo: nil) }
+    }
+
+    private func confirmVoice() {
+        if isVoiceMatch { store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id) }
     }
 
     private func startEditing() {
