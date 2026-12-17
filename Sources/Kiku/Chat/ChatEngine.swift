@@ -389,7 +389,7 @@ enum FoundationModelsBackend {
         do {
             // Greedy decoding: the same question over the same material gives the same answer, and
             // the small model sticks closer to the text than with random sampling.
-            let response = try await session.respond(to: prompt, options: GenerationOptions(sampling: .greedy))
+            let response = try await session.respond(to: prompt, options: GenerationOptions(samplingMode: .greedy))
             return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             throw OnDeviceModel.map(error)
@@ -404,7 +404,7 @@ enum FoundationModelsBackend {
         do {
             var latest = ""
             var lastSent = Date.distantPast
-            let stream = session.streamResponse(to: prompt, options: GenerationOptions(sampling: .greedy))
+            let stream = session.streamResponse(to: prompt, options: GenerationOptions(samplingMode: .greedy))
             for try await snapshot in stream {
                 latest = snapshot.content
                 // A few updates a second is plenty, and keeps the chat view from re-rendering per token.

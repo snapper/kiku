@@ -324,122 +324,132 @@ struct SpeakerChip: View {
         }
     }
 
+    // The body is split into pieces: as one expression it was too much for the Swift
+    // type-checker (Xcode 27 gave up on it).
+    private var isAutomatic: Bool { recognition == .automatic }
+    private var isSuggested: Bool { recognition == .suggested }
+
     var body: some View {
-        Button {
-            draft = speakerStat.speaker.name
-            editing = true
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(SpeakerPalette.color(speakerStat.speaker.colorIndex)).frame(width: 9, height: 9)
-                Text(speakerStat.speaker.name + (recognition == .suggested ? "?" : "")).fontWeight(.medium)
-                if recognition == .automatic {
-                    Image(systemName: "waveform")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .help("Recognised by voice")
-                }
-                if isMe {
-                    Text("you")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.18), in: Capsule())
-                }
-                Text("\(Int((speakerStat.share * 100).rounded()))%").foregroundStyle(.secondary)
+        Button(action: startEditing) { chipLabel }
+            .buttonStyle(.plain)
+            .help("Click to rename · \(TimeFormat.duration(speakerStat.talkTime)) talk time, \(speakerStat.wordCount) words")
+            .accessibilityLabel(accessibilityDescription)
+            .accessibilityHint("Rename this speaker. More actions in the context menu.")
+            .accessibilityAction(named: "Rename", startEditing)
+            .accessibilityAction(named: "Remove") {
+                if lines == 0 { remove(reassigningTo: nil) }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.quaternary.opacity(0.6), in: Capsule())
-            .overlay {
-                if recognition == .suggested {
-                    Capsule().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                }
+            .accessibilityAction(named: isMe ? "This is not me" : "This is me") { toggleMe() }
+            .accessibilityAction(named: "Confirm voice match") {
+                if isVoiceMatch { store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id) }
+            }
+            .popover(isPresented: $editing) { editor }
+            .contextMenu { menu }
+    }
+
+    private func startEditing() {
+        draft = speakerStat.speaker.name
+        editing = true
+    }
+
+    private var displayName: String { speakerStat.speaker.name + (isSuggested ? "?" : "") }
+
+    private var chipLabel: some View {
+        HStack(spacing: 6) {
+            Circle().fill(SpeakerPalette.color(speakerStat.speaker.colorIndex)).frame(width: 9, height: 9)
+            Text(displayName).fontWeight(.medium)
+            if isAutomatic {
+                Image(systemName: "waveform")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .help("Recognised by voice")
+            }
+            if isMe {
+                Text("you")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+            }
+            Text("\(sharePercent)%").foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.quaternary.opacity(0.6), in: Capsule())
+        .overlay {
+            if isSuggested {
+                Capsule().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
         }
-        .buttonStyle(.plain)
-        .help("Click to rename · \(TimeFormat.duration(speakerStat.talkTime)) talk time, \(speakerStat.wordCount) words")
-        .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Rename this speaker. More actions in the context menu.")
-        .accessibilityAction(named: "Rename") {
-            draft = speakerStat.speaker.name
-            editing = true
-        }
-        .accessibilityAction(named: "Remove") {
-            if lines == 0 { remove(reassigningTo: nil) }
-        }
-        .accessibilityAction(named: isMe ? "This is not me" : "This is me") { toggleMe() }
-        .accessibilityAction(named: "Confirm voice match") {
-            if isVoiceMatch { store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id) }
-        }
-        .popover(isPresented: $editing) {
-            VStack(alignment: .leading, spacing: 10) {
-                if isVoiceMatch {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label(
-                            recognition == .suggested
-                                ? "Sounds like \(speakerStat.speaker.name). Is it?"
-                                : "Recognised as \(speakerStat.speaker.name) by voice.",
-                            systemImage: "waveform")
-                            .font(.callout)
-                        HStack {
-                            Button("Yes, it's \(speakerStat.speaker.name)") {
-                                store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
-                                editing = false
-                            }
-                            Button("No") {
-                                store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
-                                editing = false
-                            }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if isVoiceMatch {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        isSuggested
+                            ? "Sounds like \(speakerStat.speaker.name). Is it?"
+                            : "Recognised as \(speakerStat.speaker.name) by voice.",
+                        systemImage: "waveform")
+                        .font(.callout)
+                    HStack {
+                        Button("Yes, it's \(speakerStat.speaker.name)") {
+                            store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                            editing = false
+                        }
+                        Button("No") {
+                            store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
+                            editing = false
                         }
                     }
-                    Divider()
                 }
-                Text("Rename speaker").font(.headline)
-                TextField("Name", text: $draft)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 260)
-                    .onSubmit(commit)
-                Toggle("This is me", isOn: Binding(get: { isMe }, set: { _ in toggleMe() }))
-                    .help("Personal coaching in Insights is based on this speaker")
-                HStack {
-                    Spacer()
-                    Button("Cancel") { editing = false }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Save", action: commit)
-                        .keyboardShortcut(.defaultAction)
-                }
-                if canRemove {
-                    Divider()
-                    removeControl
-                }
+                Divider()
             }
-            .padding()
-            .frame(width: 292)
+            Text("Rename speaker").font(.headline)
+            TextField("Name", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 260)
+                .onSubmit(commit)
+            Toggle("This is me", isOn: Binding(get: { isMe }, set: { _ in toggleMe() }))
+                .help("Personal coaching in Insights is based on this speaker")
+            HStack {
+                Spacer()
+                Button("Cancel") { editing = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: commit)
+                    .keyboardShortcut(.defaultAction)
+            }
+            if canRemove {
+                Divider()
+                removeControl
+            }
         }
-        .contextMenu {
-            Button("Rename…") {
-                draft = speakerStat.speaker.name
-                editing = true
+        .padding()
+        .frame(width: 292)
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        Button("Rename…", action: startEditing)
+        Button(isMe ? "This Is Not Me" : "This Is Me") { toggleMe() }
+        if isVoiceMatch {
+            Button("Yes, This Is \(speakerStat.speaker.name)") {
+                store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
             }
-            Button(isMe ? "This Is Not Me" : "This Is Me") { toggleMe() }
-            if isVoiceMatch {
-                Button("Yes, This Is \(speakerStat.speaker.name)") {
-                    store.confirmSpeaker(transcript.id, speaker: speakerStat.speaker.id)
-                }
-                Button("Not \(speakerStat.speaker.name)") {
-                    store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
-                }
+            Button("Not \(speakerStat.speaker.name)") {
+                store.rejectSpeaker(transcript.id, speaker: speakerStat.speaker.id)
             }
-            Divider()
-            Menu("Merge Into") {
-                ForEach(others) { other in
-                    Button(other.name) { remove(reassigningTo: other.id) }
-                }
+        }
+        Divider()
+        Menu("Merge Into") {
+            ForEach(others) { other in
+                Button(other.name) { remove(reassigningTo: other.id) }
             }
-            .disabled(!canRemove)
-            if lines == 0 {
-                Button("Remove Speaker", role: .destructive) { remove(reassigningTo: nil) }
-                    .disabled(!canRemove)
-            }
+        }
+        .disabled(!canRemove)
+        if lines == 0 {
+            Button("Remove Speaker", role: .destructive) { remove(reassigningTo: nil) }
+                .disabled(!canRemove)
         }
     }
 
